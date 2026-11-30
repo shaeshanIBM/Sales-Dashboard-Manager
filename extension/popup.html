@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { width: 380px; font: 13px -apple-system, system-ui, sans-serif; margin: 12px; }
+    button { margin: 6px 6px 0 0; padding: 6px 12px; }
+    #status { margin-top: 10px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <b>Send opportunities to dashboard</b>
+  <p>Open your opportunities table in Salesforce first. You can close this popup while it runs.</p>
+  <button id="prod">Send with product split</button>
+  <button id="opps">Opportunities only</button>
+  <button id="stop">Stop</button>
+  <button id="cont" style="display:none">Continue</button>
+  <div id="status"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

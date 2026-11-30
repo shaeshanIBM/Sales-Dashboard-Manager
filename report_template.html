@@ -1,0 +1,128 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Sales Opportunities report</title>
+<style>body{font-family:-apple-system,Segoe UI,system-ui,sans-serif;margin:24px;color:#1f2328;max-width:1250px}
+h1{margin-bottom:4px}.m{color:#57606a;font-size:13px;margin-bottom:12px}
+.f{background:#f7f8fa;border:1px solid #e5e7eb;border-radius:6px;padding:8px 12px;margin-bottom:8px;font-size:13px}
+.f label{margin-right:12px;white-space:nowrap;display:inline-block}.f b{margin-right:8px}
+.ks{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}.k{background:#f7f8fa;border:1px solid #e5e7eb;border-radius:6px;padding:10px 16px;min-width:150px}
+.l{font-size:12px;color:#57606a}.v{font-size:22px}.row{display:flex;gap:12px}.row>div{flex:1;min-width:0}
+table{border-collapse:collapse;font-size:12px;width:100%}th,td{border-bottom:1px solid #e5e7eb;padding:4px 8px;text-align:left}
+th{background:#f7f8fa;cursor:pointer;user-select:none;white-space:nowrap}th:hover{background:#eef0f3}td.n,th.n{text-align:right}td.x{min-width:320px;max-width:520px;white-space:normal}
+.t{border:1px solid #e5e7eb}.blocks{display:block}.blk{width:100%;margin-bottom:12px}.blk h3{margin:8px 0 4px;font-size:14px}.neg{color:#b42318}.note{color:#57606a;font-size:12px;margin:6px 0}tr.tot td{font-weight:bold;background:#f7f8fa;border-top:2px solid #1f2328}button{margin-left:8px}</style></head><body>
+<h1>Sales Opportunities</h1>
+<div class="m">Snapshot generated __GENERATED__. All amounts in CAD. Use the filters below to change the view. Data does not update.</div>
+<div class="f" id="fb"></div><div class="f" id="fq"></div><div class="f" id="fs"></div><div class="f" id="fc"></div><div class="f" id="fo"></div>
+<div class="ks" id="ks"></div>
+<div id="c1"></div><div class="row"><div id="c2"></div><div id="c3"></div></div><div id="c4"></div><div id="c5"></div>
+<h2 id="tdt"></h2><div class="ks" id="tds"></div><div class="blocks" id="tdb"></div><div class="note" id="tdn"></div>
+<h2>Opportunities</h2><div class="t" id="tb"></div>
+<script>__PLOTLY__</script>
+<script>
+const DATA = __DATA__;
+const R = DATA.rows, init = DATA.init;
+const esc = v => String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const fmt = v => '$' + Math.round(v).toLocaleString('en-US');
+const uniq = k => [...new Set(R.map(r => r[k]))].sort();
+const groups = {q: uniq('q'), c: uniq('a'), s: uniq('s'), o: uniq('o')};
+const sel = {q: new Set(init.q), c: new Set(init.c || []), s: new Set(init.s), o: new Set(init.o)};
+const titles = {q: 'Close quarter', c: 'Client', s: 'Stage', o: 'Owner'}, ids = {q: 'fq', c: 'fc', s: 'fs', o: 'fo'};
+let basis = init.b;
+let sortKey = 'amt', sortDir = -1;
+
+function drawFilters() {
+  for (const k of ['q', 'c', 's', 'o']) {
+    document.getElementById(ids[k]).innerHTML = '<b>' + titles[k] + '</b>' + groups[k].map(v =>
+      '<label><input type="checkbox" data-k="' + k + '" value="' + esc(v) + '"' + (sel[k].has(v) ? ' checked' : '') + '> ' + esc(v) + '</label>').join('') +
+      '<button data-clear="' + k + '">All</button>';
+  }
+  document.getElementById('fb').style.display = DATA.hasSec ? '' : 'none';
+  document.getElementById('fb').innerHTML = '<b>Amount shown</b><label><input type="radio" name="b" value="sec"' + (basis === 'sec' ? ' checked' : '') +
+    '> Security only</label><label><input type="radio" name="b" value="tot"' + (basis === 'tot' ? ' checked' : '') + '> Total opportunity</label>';
+}
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.name === 'b') { basis = t.value; }
+  else if (t.dataset.k) { t.checked ? sel[t.dataset.k].add(t.value) : sel[t.dataset.k].delete(t.value); }
+  render();
+});
+document.addEventListener('click', e => {
+  const k = e.target.dataset && e.target.dataset.clear;
+  if (k) { sel[k].clear(); drawFilters(); render(); }
+});
+
+const sumBy = (rows, key) => { const m = new Map(); rows.forEach(r => m.set(r[key], (m.get(r[key]) || 0) + r.amt)); return m; };
+const layout = (title, extra) => Object.assign({title: {text: title}, margin: {t: 50, l: 70, r: 20, b: 70}}, extra || {});
+const money = {tickprefix: '$', tickformat: ',.0f'};
+function bar(id, title, m, horizontal, sortDesc, limit) {
+  let e = [...m.entries()];
+  if (sortDesc) e.sort((a, b) => b[1] - a[1]); else e.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  if (limit) e = e.slice(0, limit);
+  if (horizontal) e.reverse();
+  const x = e.map(a => a[0]), y = e.map(a => a[1]), text = y.map(fmt);
+  Plotly.react(id, [horizontal ? {type: 'bar', orientation: 'h', x: y, y: x, text, hovertemplate: '%{y}: %{text}<extra></extra>'}
+                              : {type: 'bar', x, y, text, textposition: 'auto', hovertemplate: '%{x}: %{text}<extra></extra>'}],
+    layout(title, horizontal ? {xaxis: Object.assign({title: 'Amount (CAD)'}, money)} : {yaxis: Object.assign({title: 'Amount (CAD)'}, money)}), {displayModeBar: false});
+}
+function render() {
+  let rows = R.filter(r => (!sel.q.size || sel.q.has(r.q)) && (!sel.c.size || sel.c.has(r.a)) && (!sel.s.size || sel.s.has(r.s)) && (!sel.o.size || sel.o.has(r.o)))
+    .map(r => Object.assign({}, r, {amt: basis === 'sec' && DATA.hasSec ? r.sec : r.t}))
+    .filter(r => !(basis === 'sec' && DATA.hasSec) || r.amt > 0);
+  const won = rows.filter(r => /won/i.test(r.s)), open = rows.filter(r => !/won|lost/i.test(r.s));
+  const sum = a => a.reduce((t, r) => t + r.amt, 0);
+  document.getElementById('ks').innerHTML = [['Opportunities', rows.length.toLocaleString('en-US')], ['Open pipeline (CAD)', fmt(sum(open))], ['Closed won (CAD)', fmt(sum(won))]]
+    .map(k => '<div class="k"><div class="l">' + k[0] + '</div><div class="v">' + k[1] + '</div></div>').join('');
+  bar('c1', 'Amount by close quarter (CAD)', sumBy(rows, 'q'), false, false);
+  bar('c2', 'Amount by stage (CAD)', sumBy(rows, 's'), false, true);
+  bar('c3', 'Amount by owner (CAD)', sumBy(rows, 'o'), true, true);
+  const mm = sumBy(rows.filter(r => r.m), 'm'), me = [...mm.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  Plotly.react('c4', [{type: 'scatter', mode: 'lines+markers', x: me.map(a => a[0]), y: me.map(a => a[1])}],
+    layout('Amount by expected close month (CAD)', {yaxis: Object.assign({title: 'Amount (CAD)'}, money)}), {displayModeBar: false});
+  bar('c5', 'Top 10 accounts (CAD)', sumBy(rows, 'a'), false, true, 10);
+  renderTargets(rows);
+  const cols = [
+    ['Opportunity', 'n', false], ['Account', 'a', false], ['Stage', 's', false], ['Owner', 'o', false],
+    ['Close date', 'd', false], ['Quarter', 'q', false], ['Amount shown (CAD)', 'amt', true],
+  ].concat(DATA.hasSec ? [['Total (CAD)', 't', true], ['Security (CAD)', 'sec', true]] : []).concat([['Next step', 'x', false]]);
+  const cmp = (x, y) => (typeof x === 'number' && typeof y === 'number') ? x - y : String(x).localeCompare(String(y), undefined, {numeric: true, sensitivity: 'base'});
+  rows.sort((p, q) => sortDir * cmp(p[sortKey], q[sortKey]));
+  document.getElementById('tb').innerHTML = '<table><tr>' + cols.map(c =>
+    '<th data-sort="' + c[1] + '"' + (c[2] ? ' class="n"' : '') + ' title="Click to sort">' + c[0] + (sortKey === c[1] ? (sortDir > 0 ? ' \u25B2' : ' \u25BC') : '') + '</th>').join('') + '</tr>' +
+    rows.map(r => '<tr><td>' + esc(r.n) + '</td><td>' + esc(r.a) + '</td><td>' + esc(r.s) + '</td><td>' + esc(r.o) + '</td><td>' + esc(r.d) + '</td><td>' + esc(r.q) + '</td><td class="n">' + fmt(r.amt) + '</td>' +
+      (DATA.hasSec ? '<td class="n">' + fmt(r.t) + '</td><td class="n">' + fmt(r.sec) + '</td>' : '') + '<td class="x">' + esc(r.x) + '</td></tr>').join('') +
+    '<tr class="tot"><td colspan="6">Subtotal (' + rows.length + ' opportunit' + (rows.length === 1 ? 'y' : 'ies') + ')</td><td class="n">' + fmt(sum(rows)) + '</td>' +
+    (DATA.hasSec ? '<td class="n">' + fmt(rows.reduce((a, r) => a + r.t, 0)) + '</td><td class="n">' + fmt(rows.reduce((a, r) => a + r.sec, 0)) + '</td>' : '') +
+    '<td></td></tr></table>';
+}
+function renderTargets(rows) {
+  // Target Deals uses the Security amount only; opportunities with no Security lines are left out.
+  const Y = DATA.planYear, mm = v => (v / 1e6).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  const val = r => DATA.hasSec ? r.sec : r.t;
+  const inYear = rows.filter(r => r.q.startsWith(Y + ' ') && val(r) > 0);
+  const pipe = inYear.reduce((a, r) => a + val(r), 0) / 1e6, bw = pipe - DATA.target;
+  document.getElementById('tdt').textContent = Y + ' Plan to Make Plan: FY Target';
+  document.getElementById('tds').innerHTML = [['Full Year Pipe ($M CAD)', '$' + pipe.toFixed(2), ''], ['Pipe Target 4x ($M CAD)', '$' + DATA.target.toFixed(2), ''],
+    ['B/(W) ($M CAD)', (bw < 0 ? '($' + Math.abs(bw).toFixed(2) + ')' : '$' + bw.toFixed(2)), bw < 0 ? 'neg' : '']]
+    .map(k => '<div class="k"><div class="l">' + k[0] + '</div><div class="v ' + k[2] + '">' + k[1] + '</div></div>').join('');
+  let html = '';
+  for (let q = 1; q <= 4; q++) {
+    const list = inYear.filter(r => r.q === Y + ' Q' + q).sort((a, b) => val(b) - val(a));
+    const tot = list.reduce((a, r) => a + val(r), 0), oem = list.reduce((a, r) => a + r.oem, 0);
+    const qTarget = DATA.target * 1e6 / 4, qbw = tot - qTarget;
+    html += '<div class="blk"><h3>' + q + 'Q ' + Y + ': $' + mm(tot) + 'M Qualified Pipeline</h3><div class="t"><table><tr><th>Client Name</th><th>Opportunity Description</th><th>Opportunity Number</th><th class="n">OEM $M (CAD)</th><th class="n">Total TCV $M (CAD)</th></tr>' +
+      (list.length ? list.map(r => '<tr><td>' + esc(r.a) + '</td><td>' + esc(r.n) + '</td><td>' + esc(r.id) + '</td><td class="n">' + mm(r.oem) + '</td><td class="n">' + mm(val(r)) + '</td></tr>').join('')
+                   : '<tr><td colspan="5">No opportunities</td></tr>') +
+      '<tr class="tot"><td colspan="3">Subtotal (' + list.length + ')</td><td class="n">' + mm(oem) + '</td><td class="n">' + mm(tot) + '</td></tr>' +
+      '<tr class="tot"><td colspan="4">Quarter Pipe Target 4x ($M CAD)</td><td class="n">' + mm(qTarget) + '</td></tr>' +
+      '<tr class="tot"><td colspan="4">B/(W) vs target ($M CAD)</td><td class="n ' + (qbw < 0 ? 'neg' : '') + '">' + (qbw < 0 ? '(' + mm(-qbw) + ')' : mm(qbw)) + '</td></tr></table></div></div>';
+  }
+  document.getElementById('tdb').innerHTML = html;
+  document.getElementById('tdn').textContent = 'Total TCV $M (CAD) = Security amount only (products ticked as Security in the dashboard). OEM $M (CAD) = products ticked as OEM. Quarter target = Pipe Target 4x divided by 4. Opportunities with no Security lines, and those closing outside ' + Y + ', are not shown here.';
+}
+document.addEventListener('click', e => {
+  const th = e.target.closest && e.target.closest('th[data-sort]');
+  if (!th) return;
+  const k = th.dataset.sort;
+  if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = (k === 'amt' || k === 't' || k === 'sec') ? -1 : 1; }
+  render();
+});
+drawFilters(); render();
+</script></body></html>

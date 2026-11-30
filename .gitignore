@@ -1,0 +1,46 @@
+.venv/
+__pycache__/
+data/
+.pytest_cache/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# macOS
+.DS_Store
+
+# Dependencies
+node_modules/
+
+# Secrets and credentials
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+*.pem
+*.key
+
+# Production sales data
+data/
+exports/
+logs/
+*.log
+
+# Internal employee configurations
+config/employees.json
+config/targets.json
+
+# Internal reference materials
+sales_dashboard_share_prompt*.md
+*.png
+*.jpg
+*.jpeg
+*.xlsx
+*.csv
+
+# IBM Bob local files
+.conversations/
