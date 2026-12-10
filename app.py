@@ -1,118 +1,51 @@
-"""Sales Opportunities dashboard.
+"""Sales Cloud Manager Dashboard (Milestone 4).
 
-Data sources (pick in the sidebar):
+Data sources (pick in the sidebar) - exactly two:
   1. Browser extension (local listener on 127.0.0.1:8502)
   2. Sample data (deterministic synthetic dataset for testing)
 
 The Salesforce API and CSV/Excel upload options have been removed.
+
+All financial figures come from the validated calculation engine (`dashboard.metrics`)
+through the thin adapter in `dashboard.viewmodel`; this file only lays them out.
 """
+import html as _html
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from pathlib import Path
 
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
-st.set_page_config(page_title="Sales Opportunities", layout="wide")
+from dashboard import paths
+from dashboard.classification import product_summary, save_classification, update_classification
+from dashboard.config import save_target_config
+from dashboard.datasets import (
+    DEFAULT_PLAN_YEAR,
+    SOURCE_PRODUCTION,
+    SOURCE_SAMPLE,
+    STATUS_ERROR,
+    STATUS_MEMBERSHIP_UNAVAILABLE,
+    STATUS_NO_DATA,
+    STATUS_OK,
+    STATUS_SETUP_REQUIRED,
+    TEAM_ENTITY_ID,
+    load_dataset,
+    targets_for_year,
+)
+from dashboard.metrics import AmountBasis
+from dashboard.report import SCOPE_EMPLOYEE, SCOPE_TEAM, TEAM_EXPORT_WARNING, build_report_html, report_file_name
+from dashboard.target_editor import TargetFormValues, build_target_config, describe_target, values_from_config
+from dashboard import viewmodel as vm
 
-# Salesforce column labels / API names -> standard names used by the dashboard
-COLUMN_MAP = {
-    "opportunity name": "Name", "name": "Name",
-    "account name": "Account", "account.name": "Account", "account": "Account",
-    "stage": "Stage", "stagename": "Stage",
-    "amount": "Amount", "amount (usd)": "Amount",
-    "close date": "CloseDate", "closedate": "CloseDate",
-    "probability (%)": "Probability", "probability": "Probability",
-    "opportunity owner": "Owner", "owner full name": "Owner", "owner.name": "Owner", "owner": "Owner",
-    "type": "Type", "lead source": "LeadSource", "leadsource": "LeadSource",
-    "forecast category": "ForecastCategory", "forecastcategoryname": "ForecastCategory",
-}
+st.set_page_config(page_title="Sales Cloud Manager Dashboard", layout="wide")
 
-def parse_amount(s: pd.Series) -> pd.Series:
-    # "USD 16,429,500.00 (CAD 24,644,250.00)" -> use the converted value in parentheses
-    amt = s.astype(str).str.replace(r"^.*\(([^)]*)\).*$", r"\1", regex=True)
-    return pd.to_numeric(amt.str.replace(r"[^\d.\-]", "", regex=True), errors="coerce").fillna(0)
-
-
-PLAN_YEAR = 2027  # year of the "Target Deals" plan table
-PIPE_TARGET_M = 24.0  # "Pipe Target 4x" ($M) from 2027 Target Deals.xlsx
-REPORT_TEMPLATE = (Path(__file__).parent / "report_template.html").read_text()
-
-
-def build_report(base, init, plan_year=PLAN_YEAR, pipe_target=PIPE_TARGET_M):
-    """Self-contained HTML with its own filters (quarter, stage, owner, Security/Total)."""
-    from datetime import datetime
-
-    from plotly.offline import get_plotlyjs
-
-    has_sec = "Security Amount" in base.columns
-    d = base["CloseDate"]
-    rows = pd.DataFrame({
-        "n": base["Name"].astype(str), "a": base["Account"].astype(str), "s": base["Stage"].astype(str),
-        "o": base["Owner"].astype(str),
-        "d": d.dt.strftime("%Y-%m-%d").fillna(""),
-        "m": d.dt.strftime("%Y-%m").fillna(""),
-        "q": (d.dt.year.astype("Int64").astype(str) + " Q" + d.dt.quarter.astype("Int64").astype(str)).where(d.notna(), "No close date"),
-        "x": (base["Next Step"].fillna("").astype(str) if "Next Step" in base.columns else ""),
-        "id": (base["_oppId"] if "_oppId" in base.columns else base["Opportunity Legacy Id"] if "Opportunity Legacy Id" in base.columns else pd.Series("", index=base.index)).fillna("").astype(str),
-        "oem": base["OEM Amount"].round(0) if "OEM Amount" in base.columns else 0,
-        "t": base["Total Amount"].round(0),
-        "sec": base["Security Amount"].round(0) if has_sec else 0,
-    })
-    data = {"rows": rows.to_dict("records"), "hasSec": has_sec, "init": init, "planYear": plan_year, "target": pipe_target}
-    payload = json.dumps(data).replace("</", "<\\/")
-    return (REPORT_TEMPLATE.replace("__GENERATED__", f"{datetime.now():%Y-%m-%d %H:%M}")
-            .replace("__PLOTLY__", get_plotlyjs()).replace("__DATA__", payload))
-
-
-def normalize(df: pd.DataFrame) -> pd.DataFrame:
-    df = df.rename(columns=lambda c: COLUMN_MAP.get(str(c).strip().lower(), str(c).strip()))
-    for col in ("Name", "Account", "Stage", "Owner"):
-        if col not in df:
-            df[col] = "(unknown)"
-    if "Amount" in df:
-        df["Amount"] = parse_amount(df["Amount"])
-    else:
-        df["Amount"] = 0.0
-    df["CloseDate"] = pd.to_datetime(df.get("CloseDate"), errors="coerce")
-    df["Probability"] = pd.to_numeric(
-        df.get("Probability", pd.Series(dtype=float)).astype(str).str.replace("%", ""),
-        errors="coerce",
-    )
-    return df
-
-
-def sample_data():
-    from dashboard.sample_data import generate_sample_data
-
-    dataset = generate_sample_data(seed=42, plan_year=PLAN_YEAR)
-    opp_records = [
-        {
-            "_oppId": o.opportunity_id,
-            "Opportunity Name": o.name,
-            "Account Name": o.account_name,
-            "Stage": o.stage,
-            "Amount": o.cad_amount if o.cad_amount is not None else (o.original_amount if o.original_currency == "CAD" else 0.0),
-            "Close Date": o.close_date,
-            "Probability (%)": o.probability if o.probability is not None else "",
-            "Opportunity Owner": o.owner,
-            "Next Step": o.next_step or "",
-        }
-        for o in dataset.opportunities
-    ]
-    prod_records = [
-        {
-            "_oppId": p.opportunity_id,
-            "Product": p.product_name,
-            "Estimated Total": p.cad_amount if p.cad_amount is not None else p.original_amount,
-        }
-        for p in dataset.products
-    ]
-    return pd.DataFrame(opp_records), pd.DataFrame(prod_records)
-
-
-DATA_FILE = Path(__file__).parent / "data" / "opportunities.json"
+SOURCE_LABELS = {"Browser extension": SOURCE_PRODUCTION, "Sample data": SOURCE_SAMPLE}
+BASIS_LABELS = {"Total opportunity": AmountBasis.TOTAL, "Security only": AmountBasis.SECURITY}
+FILTER_KEYS = {"quarters": "f_quarters", "accounts": "f_accounts", "stages": "f_stages", "owners": "f_owners"}
+IBM_BLUE = "#0f62fe"
+GREY = "#8d8d8d"
 
 
 def split_payload(data):
@@ -139,12 +72,13 @@ def start_receiver():
 
         def do_POST(self):
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-            DATA_FILE.parent.mkdir(exist_ok=True)
-            DATA_FILE.write_bytes(body)
+            data_file = paths.production_payload_file()
+            data_file.parent.mkdir(parents=True, exist_ok=True)
+            data_file.write_bytes(body)
             opps, prods = split_payload(json.loads(body))
-            pd.DataFrame(opps).to_csv(DATA_FILE.with_suffix(".csv"), index=False)
+            pd.DataFrame(opps).to_csv(data_file.with_suffix(".csv"), index=False)
             if prods:
-                pd.DataFrame(prods).to_csv(DATA_FILE.with_name("products.csv"), index=False)
+                pd.DataFrame(prods).to_csv(data_file.with_name("products.csv"), index=False)
             self.send_response(200)
             self._cors()
             self.end_headers()
@@ -158,138 +92,490 @@ def start_receiver():
     return server
 
 
-def load_extension_data():
-    opps, prods = split_payload(json.loads(DATA_FILE.read_text()))
-    df = pd.json_normalize(opps)
-    df = df.drop(columns=[c for c in df.columns if c.endswith("attributes")], errors="ignore")
-    return df, (pd.DataFrame(prods) if prods else None)
+# ------------------------------------------------------------------ styling / small renderers
+st.markdown(
+    f"""<style>
+.kpi{{background:#fff;border:1px solid #e0e0e0;border-top:3px solid {IBM_BLUE};padding:10px 14px;margin-bottom:10px;min-height:112px}}
+.kpi.secondary{{border-top-color:{GREY};min-height:96px}}
+.kpi-l{{font-size:12px;color:#525252}}.kpi-v{{font-size:24px;line-height:1.25;color:#161616;word-break:break-word}}
+.kpi-n{{font-size:11px;color:#525252;margin-top:2px}}
+.kpi.unavailable .kpi-v,.kpi.not_configured .kpi-v{{color:#6f6f6f;font-size:18px}}
+.kpi.partial .kpi-n{{color:#8e6a00}}.kpi.good .kpi-v{{color:#198038}}
+.badge{{display:inline-block;padding:2px 10px;font-size:12px;font-weight:600;margin-right:6px;border:1px solid}}
+.badge.success{{background:#defbe6;color:#044317;border-color:#24a148}}.badge.warning{{background:#fff8e1;color:#684e00;border-color:#f1c21b}}
+.badge.error{{background:#fff1f1;color:#750e13;border-color:#da1e28}}.badge.info{{background:#edf5ff;color:#002d9c;border-color:#78a9ff}}
+.sel-banner{{background:#edf5ff;border-left:4px solid {IBM_BLUE};padding:8px 14px;margin:4px 0 12px 0;font-size:15px}}
+.hdr-meta{{color:#525252;font-size:13px}}
+</style>""",
+    unsafe_allow_html=True,
+)
 
 
-# ---------------- Sidebar: data source ----------------
+def esc(v) -> str:
+    return _html.escape(str(v), quote=True)
+
+
+def card_html(k: vm.KPI, secondary: bool = False) -> str:
+    cls = ["kpi", k.status]
+    if secondary:
+        cls.append("secondary")
+    if k.tone == "good":
+        cls.append("good")
+    return (f'<div class="{" ".join(cls)}" title="{esc(k.help)}"><div class="kpi-l">{esc(k.label)}</div>'
+            f'<div class="kpi-v">{esc(k.value)}</div><div class="kpi-n">{esc(k.note)}</div></div>')
+
+
+def render_cards(cards, per_row: int = 4, secondary: bool = False) -> None:
+    for i in range(0, len(cards), per_row):
+        cols = st.columns(per_row)
+        for col, k in zip(cols, cards[i:i + per_row]):
+            col.markdown(card_html(k, secondary), unsafe_allow_html=True)
+
+
+def badge(text: str, level: str) -> str:
+    return f'<span class="badge {level}">{esc(text)}</span>'
+
+
+def bar_fig(title, entries, horizontal=False):
+    e = list(reversed(entries)) if horizontal else list(entries)
+    x = [a[0] for a in e]
+    y = [a[1] for a in e]
+    text = [vm.fmt_cad(v) for v in y]
+    fig = go.Figure(go.Bar(x=y if horizontal else x, y=x if horizontal else y, text=text,
+                           orientation="h" if horizontal else "v", marker_color=IBM_BLUE,
+                           hovertemplate="%{y}: %{text}<extra></extra>" if horizontal else "%{x}: %{text}<extra></extra>"))
+    axis = {"title": "Amount (CAD)", "tickprefix": "$", "tickformat": ",.0f"}
+    fig.update_layout(title=title, margin=dict(t=50, l=70, r=20, b=70), height=360,
+                      **({"xaxis": axis} if horizontal else {"yaxis": axis}))
+    return fig
+
+
+# ------------------------------------------------------------------ sidebar: data source
 st.sidebar.header("Data source")
-source = st.sidebar.radio("Load from", ["Browser extension", "Sample data"])
-
-raw = None
-products = None
-if source == "Browser extension":
+source_label = st.sidebar.radio("Load from", list(SOURCE_LABELS), key="data_source")
+source = SOURCE_LABELS[source_label]
+if source == SOURCE_PRODUCTION:
     start_receiver()
-    st.sidebar.caption("Click the extension in your browser while on IBM Sales Cloud, then press Refresh here.")
-    st.sidebar.button("Refresh")
-    if DATA_FILE.exists():
-        raw, products = load_extension_data()
-    else:
-        st.sidebar.info("No data received yet.")
-else:
-    raw, products = sample_data()
+    st.sidebar.caption("Click the extension in your browser while on IBM Sales Cloud, then press Refresh in the page header.")
 
-st.title("Sales Opportunities")
-if source == "Sample data":
-    st.warning("⚠️ **SAMPLE DATA** — Synthetic dataset loaded for development and testing.")
-if raw is None:
-    st.info("Choose a data source in the sidebar to get started.")
+plan_year = st.session_state.get("plan_year", DEFAULT_PLAN_YEAR)
+ds = load_dataset(source, plan_year if isinstance(plan_year, int) else DEFAULT_PLAN_YEAR)
+years = ds.known_years()
+st.sidebar.selectbox("Plan year", years, index=years.index(ds.plan_year), key="plan_year")
+basis_label = st.sidebar.radio("Amount basis", list(BASIS_LABELS), key="basis",
+                               help="Total opportunity amount, or only the product lines classified as Security. "
+                                    "Unavailable Security data is never replaced by the Total amount.")
+basis = BASIS_LABELS[basis_label]
+
+if ds.is_sample:
+    st.sidebar.caption("Sample targets and product classifications are stored separately from production files.")
+    if st.sidebar.button("Reset sample data to baseline", help="Deletes only the sample-mode target and classification overrides."):
+        for p in (paths.sample_targets_file(), paths.sample_classification_file()):
+            if p.exists():
+                p.unlink()
+        for k in list(st.session_state.keys()):
+            if k.startswith(("tgt_", "f_", "prod_editor")):
+                del st.session_state[k]
+        st.rerun()
+
+# ------------------------------------------------------------------ header
+collection = vm.collection_status(ds)
+view_opts = vm.view_options(ds)
+if ds.has_employees:
+    cur = vm.valid_view_id(ds, st.session_state.get("view_id"))
+    st.session_state["view_id"] = cur
+    selected_view = cur
+else:
+    selected_view = None
+
+st.title("Sales Cloud Manager Dashboard")
+if ds.is_sample:
+    st.warning("⚠️ **SAMPLE DATA** — Synthetic dataset loaded for development and testing. No real IBM data is shown.")
+
+h1, h2 = st.columns([5, 1])
+with h1:
+    sel_name = vm.view_label(ds, selected_view) if selected_view else "No employee configuration"
+    src_name = "Sample data (synthetic)" if ds.is_sample else "Browser extension (local receiver)"
+    collected = ds.collected_at or "Not yet collected"
+    st.markdown(
+        f'<div class="hdr-meta"><b>View:</b> {esc(sel_name)} &nbsp;|&nbsp; <b>Plan year:</b> FY{ds.plan_year} &nbsp;|&nbsp; '
+        f'<b>Data source:</b> {esc(src_name)} &nbsp;|&nbsp; <b>Collected:</b> {esc(collected)}</div>'
+        + badge(collection.label, collection.level) + (badge("SAMPLE DATA", "warning") if ds.is_sample else ""),
+        unsafe_allow_html=True,
+    )
+with h2:
+    if source == SOURCE_PRODUCTION:
+        st.button("Refresh", key="refresh_main", help="Reload the latest data received from the browser extension.")
+
+# ------------------------------------------------------------------ employee selector
+if ds.has_employees:
+    st.subheader("Employee Sales View")
+    st.radio("Employee Sales View", [o.view_id for o in view_opts], format_func=lambda v: vm.view_label(ds, v),
+             horizontal=True, key="view_id", label_visibility="collapsed")
+    selected_view = st.session_state["view_id"]
+    st.markdown(f'<div class="sel-banner">Selected view: <b>{esc(vm.view_label(ds, selected_view))}</b></div>', unsafe_allow_html=True)
+
+# ------------------------------------------------------------------ non-data states
+if ds.status != STATUS_OK:
+    if ds.status == STATUS_SETUP_REQUIRED:
+        st.error(f"**Setup required.** {ds.status_message}")
+    elif ds.status == STATUS_NO_DATA:
+        st.info("**Waiting for browser extension data.** No production data has been received yet.")
+    elif ds.status == STATUS_MEMBERSHIP_UNAVAILABLE:
+        st.warning(f"**Employee membership information is unavailable.** {ds.status_message} "
+                   f"({ds.legacy_opportunity_count} legacy opportunities received; none are shown in any employee view.)")
+    elif ds.status == STATUS_ERROR:
+        st.error(ds.status_message)
+    if ds.has_employees:
+        st.subheader("Financial overview")
+        placeholder = [vm.KPI(k, lbl, "Unavailable", "unavailable", "Awaiting verified Account Team data") for k, lbl in [
+            ("opps", "Associated opportunities"), ("accounts", "Associated accounts"), ("open", "Open pipeline"),
+            ("qualified", "Qualified pipeline"), ("won", "Associated closed-won value"), ("target", "Pipeline target"),
+            ("attainment", "Pipeline target attainment"), ("gap", "Pipeline target gap")]]
+        render_cards(placeholder)
+        st.caption(f"Official quota attainment: {vm.OFFICIAL_QUOTA_UNAVAILABLE}")
+    with st.expander("How production data will be collected", expanded=ds.status == STATUS_NO_DATA):
+        st.markdown(
+            "- **Today (Milestone 4):** the browser extension posts opportunity and product data to the local receiver "
+            "(`127.0.0.1:8502`). This dashboard reads it from `data/opportunities.json`.\n"
+            "- **Milestone 5 (not yet implemented):** the extension will walk IBM Sales Cloud → Sales → Opportunities → "
+            "All Opportunities → Account Name → Related List Quick Links → Account Team, match the names in your local "
+            "employee configuration, extract products, and post a verified payload.\n"
+            "- Until a verified payload arrives, no employee-specific figure is shown, and synthetic data is **never** "
+            "substituted in this mode. Use *Sample data* to explore the dashboard."
+        )
     st.stop()
 
-df = normalize(raw)
-df["Total Amount"] = df["Amount"]
+# ------------------------------------------------------------------ scope, filters, metrics
+scope = vm.scope_for_view(ds, selected_view)
+opts = vm.filter_options(scope)
+current = vm.AnalyticalFilters(*(tuple(st.session_state.get(k, ())) for k in FILTER_KEYS.values()))
+pruned = vm.prune_filters(current, opts)
+for fld, key in FILTER_KEYS.items():  # incompatible selections are removed when the view changes
+    st.session_state[key] = list(getattr(pruned, fld))
 
-report_base = df.copy()
+annual = vm.annual_metrics(ds, selected_view, basis, scope)
+view_name = vm.view_display_name(ds, selected_view)
 
-# ---------------- Product split (Security only) ----------------
-CLASSIFY_FILE = Path(__file__).parent / "data" / "security_products.json"
+# ------------------------------------------------------------------ financial overview
+st.header("Financial overview")
+st.caption(f"{vm.view_label(ds, selected_view)} · FY{ds.plan_year} · CAD · {basis_label} amounts · plan-year scope "
+           "(not affected by the analytical filters further down).")
+if not collection.is_complete:
+    st.warning(f"**{collection.label}.** {collection.detail}")
+if not scope:
+    st.info("No opportunities are associated with this view through verified Account Team membership.")
+kpis = vm.build_kpis(ds, selected_view, annual, scope, basis, collection)
+render_cards(kpis["primary"])
+st.markdown(f"**Official quota attainment:** {vm.official_quota_text(annual)}")
+st.markdown(f"**Associated closed-won ÷ annual sales quota:** {vm.proxy_text(annual)}")
+with st.expander("Additional metrics", expanded=False):
+    render_cards(kpis["secondary"], per_row=3, secondary=True)
+st.caption("Associated figures reflect Account Team membership, not credited sales. Pipeline target attainment is not "
+           "official sales quota attainment. " + vm.qualified_stage_assumption_text())
+
+# ------------------------------------------------------------------ quarterly performance
+st.header("Quarterly performance")
+qrows = vm.quarterly_rows(annual)
+fig = go.Figure()
+fig.add_bar(x=[f"{r.quarter} {ds.plan_year}" for r in qrows], y=[r.open_pipeline for r in qrows], name="Open pipeline (actual)", marker_color=IBM_BLUE)
+if any(r.target is not None for r in qrows):
+    fig.add_bar(x=[f"{r.quarter} {ds.plan_year}" for r in qrows], y=[r.target for r in qrows], name="Quarterly pipeline target", marker_color=GREY)
+fig.update_layout(barmode="group", title=f"Open pipeline vs quarterly target — {view_name} (CAD)", height=380,
+                  margin=dict(t=50, l=70, r=20, b=60), yaxis={"title": "CAD", "tickprefix": "$", "tickformat": ",.0f"})
+st.plotly_chart(fig, width="stretch", key="chart_quarterly")
+if not any(r.target is not None for r in qrows):
+    st.info("Quarterly pipeline targets are not configured for this view; no target bars are drawn.")
+st.dataframe(vm.quarterly_table(annual, ds.plan_year), hide_index=True, width="stretch")
+rec = vm.reconcile_annual_quarterly(annual)
+if all(v == 0 for v in rec.values()):
+    st.caption("Annual figures reconcile exactly with the sum of Q1–Q4 (same year, basis and eligibility rules).")
+else:
+    st.error(f"Annual and quarterly figures do not reconcile: {rec}")
+with st.expander("Qualified pipeline and closed-won by quarter", expanded=False):
+    f2 = go.Figure()
+    f2.add_bar(x=[r.quarter for r in qrows], y=[r.qualified_pipeline for r in qrows], name="Qualified pipeline", marker_color=IBM_BLUE)
+    f2.add_bar(x=[r.quarter for r in qrows], y=[r.closed_won for r in qrows], name="Associated closed-won", marker_color="#198038")
+    f2.update_layout(barmode="group", height=340, margin=dict(t=30, l=70, r=20, b=50), yaxis={"tickprefix": "$", "tickformat": ",.0f"})
+    st.plotly_chart(f2, width="stretch", key="chart_quarterly_2")
+
+# ------------------------------------------------------------------ team comparison
+st.header("Team comparison")
+st.caption(f"All configured employees and the deduplicated Entire Team · FY{ds.plan_year} · {basis_label} · CAD. "
+           "Scope: each employee's full plan-year membership scope; the analytical filters below are not applied here "
+           "because their choices differ per employee.")
+result = vm.comparison(ds, basis)
+c_rows = vm.comparison_rows(ds, result, collection, selected_view)
+sc1, sc2 = st.columns([2, 1])
+sort_key = sc1.selectbox("Sort employees by", list(c_rows[0]["_sort"]), index=0, key="cmp_sort")
+desc = sc2.checkbox("Descending", key="cmp_desc")
+c_rows = vm.sort_comparison_rows(c_rows, sort_key, desc)
+st.session_state["_cmp_order"] = [r["_view_id"] for r in c_rows]
 
 
-def load_classification():
-    if CLASSIFY_FILE.exists():
-        d = json.loads(CLASSIFY_FILE.read_text())
-        return (set(d.get("security", [])), set(d.get("not_security", [])),
-                set(d.get("oem", [])), set(d.get("not_oem", [])))
-    return set(), set(), set(), set()
+def _navigate_from_table():
+    sel = st.session_state.get("comparison_table")
+    rows = getattr(getattr(sel, "selection", None), "rows", None) or (sel.get("selection", {}).get("rows") if isinstance(sel, dict) else [])
+    order = st.session_state.get("_cmp_order", [])
+    if rows and 0 <= rows[0] < len(order):
+        st.session_state["view_id"] = order[rows[0]]
 
 
-if products is not None and not products.empty:
-    st.sidebar.header("Product split")
-    pcols = [c for c in products.columns if c != "_oppId"]
-    name_guess = [c for c in pcols if c.lower() in ("product", "product name")] or \
-                 [c for c in pcols if "product" in c.lower() and "family" not in c.lower()] or pcols
-    amt_guess = [c for c in pcols if any(k in c.lower() for k in ("estimated total", "total price", "sales price", "amount", "price", "total"))] or pcols
-    name_col = st.sidebar.selectbox("Product name column", pcols, index=pcols.index(name_guess[0]))
-    amt_col = st.sidebar.selectbox("Product amount column", pcols, index=pcols.index(amt_guess[0]))
+cmp_df = pd.DataFrame([{k: v for k, v in r.items() if not k.startswith("_")} for r in c_rows])
 
-    pm = products.copy()
-    pm["_amt"] = parse_amount(pm[amt_col])
-    pm["_name"] = pm[name_col].astype(str).str.strip()
 
-    sec_set, not_set, oem_set, not_oem = load_classification()
+def _style_rows(row):
+    if row["Employee"].startswith("Entire Team"):
+        return ["font-weight:bold;background-color:#f4f4f4"] * len(row)
+    if row["Selected"]:
+        return ["background-color:#edf5ff"] * len(row)
+    return [""] * len(row)
 
-    def status(n):
-        if n not in sec_set and n not in not_set:
-            return "NEW"
-        if n not in oem_set and n not in not_oem:
-            return "NEW"
-        return "Security" if n in sec_set else "Other"
 
-    # where each product is used: client and opportunity names, to make it easier to decide
-    _id = "_oppId" if "_oppId" in df else "Opportunity Legacy Id"
-    pm["_client"] = pm["_oppId"].map(df.set_index(_id)["Account"]).fillna("")
-    pm["_opp"] = pm["_oppId"].map(df.set_index(_id)["Name"]).fillna("")
-    join = lambda s: "; ".join(sorted({x for x in s if x}))
-    summary = pm.groupby("_name").agg(Lines=("_amt", "size"), Total=("_amt", "sum"),
-                                      Clients=("_client", join), Opportunities=("_opp", join)).reset_index()
-    summary["Status"] = summary["_name"].map(status)
-    n_new = int((summary["Status"] == "NEW").sum())
+st.dataframe(cmp_df.style.apply(_style_rows, axis=1), hide_index=True, width="stretch", key="comparison_table",
+             on_select=_navigate_from_table, selection_mode="single-row")
+st.caption("Select a row to open that employee's view. Individual totals can overlap because accounts are shared by several "
+           "employees; the Entire Team row is the deduplicated union, not the sum of the rows above it. "
+           "N/A means the value cannot be calculated (for example, no target is configured). Official quota attainment is "
+           "unavailable until verified sales credit is provided.")
+indiv_sum = sum(m.open_pipeline for m in result.employee_metrics)
+overlap = round(indiv_sum - result.team_metrics.open_pipeline, 2)
+st.info(f"Sum of the individual open pipelines: {vm.fmt_cad(indiv_sum)} · Entire Team (deduplicated): "
+        f"{vm.fmt_cad(result.team_metrics.open_pipeline)} · Overlapping associated pipeline: {vm.fmt_cad(overlap)}.")
 
+# ------------------------------------------------------------------ target configuration
+with st.expander("Target configuration", expanded=False):
+    flash = st.session_state.pop("_flash_targets", None)
+    if flash:
+        st.success(flash)
+    st.caption("Targets are stored locally in " + ("the sample-mode file (data/sample_targets.json)" if ds.is_sample
+                                                    else "config/targets.json (excluded from Git)") +
+               ". The Entire Team target is independent; it is never the sum of individual targets.")
+    ids = [o.view_id for o in view_opts]
+    if st.session_state.get("tgt_entity") not in ids:
+        st.session_state["tgt_entity"] = selected_view
+    entity = st.selectbox("Employee or Entire Team", ids, format_func=lambda v: vm.view_label(ds, v), key="tgt_entity")
+    t_year = int(st.number_input("Target year", min_value=2000, max_value=2100, value=ds.plan_year, step=1, key=f"tgt_year_{ds.plan_year}"))
+    year_cfgs = targets_for_year(ds.is_sample, t_year)
+    cfg = year_cfgs.get(entity)
+    vals = values_from_config(cfg)
+    prov = describe_target(cfg)
+    st.caption("Current status — " + " · ".join(f"{k}: {v}" for k, v in prov.items()))
+    pre = f"tgt_{ds.source}_{entity}_{t_year}"
+    with st.form(f"target_form_{pre}"):
+        c1, c2, c3 = st.columns(3)
+        n = lambda col, label, v, key: col.number_input(label, min_value=0.0, value=v, step=100000.0, format="%.2f", key=f"{pre}_{key}")
+        quota = n(c1, "Annual sales quota (CAD)", vals.annual_quota, "quota")
+        pipe = n(c2, "Annual pipeline target (CAD)", vals.annual_pipeline_target, "pipe")
+        mult = c3.number_input("Pipeline coverage multiplier (x, optional)", min_value=0.0, value=vals.coverage_multiplier, step=0.5,
+                               format="%.2f", key=f"{pre}_mult")
+        qq = st.columns(4)
+        qp = st.columns(4)
+        q_quota = {q: n(qq[i], f"{q} sales quota", vals.quarterly_quotas.get(q), f"qq_{q}") for i, q in enumerate(vm.QUARTERS)}
+        q_pipe = {q: n(qp[i], f"{q} pipeline target", vals.quarterly_pipeline_targets.get(q), f"qp_{q}") for i, q in enumerate(vm.QUARTERS)}
+        equal = st.checkbox("Allocate annual targets equally across quarters (overwrites the quarterly fields on save)", key=f"{pre}_equal")
+        saved = st.form_submit_button("Save targets")
+    if saved:
+        new_cfg, errs, warns = build_target_config(entity, t_year, TargetFormValues(quota, pipe, q_quota, q_pipe, mult, equal))
+        for w in warns:
+            st.warning(w)
+        if errs:
+            for e in errs:
+                st.error(e)
+        else:
+            year_cfgs[entity] = new_cfg
+            save_target_config(ds.targets_path, year_cfgs, t_year)
+            st.session_state["_flash_targets"] = f"Targets saved for {vm.view_label(ds, entity)} ({t_year})."
+            for k in [k for k in st.session_state.keys() if k.startswith(pre + "_")]:
+                del st.session_state[k]  # re-read the saved values (e.g. equal-quarter allocation) on the next run
+            st.rerun()
+    st.caption("Blank = not configured. Zero and negative values are rejected. Official sales quota attainment also needs verified "
+               "credited sales, which this form cannot supply.")
+
+# ------------------------------------------------------------------ analytics
+st.header("Sales analytics")
+st.caption("Membership scope is applied first; the filters below then narrow the opportunities used by the summary, charts and "
+           "opportunity table. Opportunity owner is an analytical filter only — it never changes Account Team membership.")
+fc = st.columns(4)
+sel_q = fc[0].multiselect("Close quarter", opts.quarters, key=FILTER_KEYS["quarters"])
+labels = dict(opts.accounts)
+sel_a = fc[1].multiselect("Client / account", [k for k, _ in opts.accounts], format_func=lambda k: labels.get(k, k), key=FILTER_KEYS["accounts"])
+sel_s = fc[2].multiselect("Opportunity stage", opts.stages, key=FILTER_KEYS["stages"])
+sel_o = fc[3].multiselect("Opportunity owner", opts.owners, key=FILTER_KEYS["owners"])
+filters = vm.AnalyticalFilters(tuple(sel_q), tuple(sel_a), tuple(sel_s), tuple(sel_o))
+
+
+def _reset_filters():
+    for k in FILTER_KEYS.values():
+        st.session_state[k] = []
+
+
+rf1, rf2 = st.columns([1, 5])
+rf1.button("Reset filters", on_click=_reset_filters, key="reset_filters")
+active = vm.describe_filters(filters, opts)
+rf2.caption("Active filters — " + " | ".join(active) if active else "No filters active.")
+
+fmetrics, filtered = vm.filtered_metrics(ds, selected_view, basis, filters, scope)
+st.markdown("**Filtered selection** — a subset, not annual plan performance, and not compared with any target.")
+render_cards([
+    vm.KPI("f_opps", "Opportunities", f"{fmetrics.opportunity_count:,}", "info", "filtered selection · all close years"),
+    vm.KPI("f_open", "Open pipeline", vm.fmt_cad(fmetrics.open_pipeline), "partial" if filters.is_active else "complete",
+           f"CAD · {basis_label} · " + ("filtered subset" if filters.is_active else "all years in scope")),
+    vm.KPI("f_qual", "Qualified pipeline", vm.fmt_cad(fmetrics.qualified_pipeline), "complete", "CAD · filtered subset"),
+    vm.KPI("f_won", "Associated closed-won", vm.fmt_cad(fmetrics.closed_won_value), "complete", "CAD · filtered subset"),
+], secondary=True)
+missing_amt = vm.sum_amounts(filtered, basis)[1]
+if missing_amt:
+    why = "no verified CAD conversion" if basis == AmountBasis.TOTAL else "Security product data unavailable"
+    st.caption(f"{missing_amt} opportunit{'y' if missing_amt == 1 else 'ies'} in this selection have no available amount ({why}); "
+               "they are kept in the table but excluded from totals and charts.")
+unmapped = vm.unmapped_stage_names(filtered)
+if unmapped:
+    st.warning("Unmapped stage name(s) are not treated as open, won or lost: " + ", ".join(unmapped))
+
+if not filtered:
+    st.info("No eligible opportunities for the current view and filters, so no charts are drawn.")
+else:
+    cd = vm.chart_data(filtered, basis)
+
+    def chart(title, key, entries, horizontal=False):
+        if entries:
+            st.plotly_chart(bar_fig(title, entries, horizontal), width="stretch", key=key)
+        else:
+            st.info(f"{title}: no eligible amounts for the current selection.")
+
+    chart("Amount by close quarter (CAD)", "chart_by_quarter", cd["quarter"])
+    cc1, cc2 = st.columns(2)
+    with cc1:
+        chart("Amount by stage (CAD)", "chart_by_stage", cd["stage"])
+    with cc2:
+        chart("Amount by opportunity owner (CAD)", "chart_by_owner", cd["owner"], True)
+    if cd["month"]:
+        mf = go.Figure(go.Scatter(x=[a[0] for a in cd["month"]], y=[a[1] for a in cd["month"]], mode="lines+markers", line_color=IBM_BLUE))
+        mf.update_layout(title="Amount by expected close month (CAD)", height=340, margin=dict(t=50, l=70, r=20, b=50),
+                         yaxis={"title": "Amount (CAD)", "tickprefix": "$", "tickformat": ",.0f"})
+        st.plotly_chart(mf, width="stretch", key="chart_by_month")
+    else:
+        st.info("Amount by expected close month: no eligible amounts for the current selection.")
+    chart("Top 10 accounts (CAD)", "chart_top_accounts", cd["account"])
+
+# ------------------------------------------------------------------ plan to make plan
+st.header(f"{ds.plan_year} Plan to Make Plan")
+st.caption(f"{view_name} · {basis_label} amounts · CAD · plan-year scope (analytical filters are not applied).")
+plan_cards = [
+    vm.KPI("p_pipe", "Full-year open pipeline", vm.fmt_cad(annual.open_pipeline), "partial" if collection.totals_are_partial else "complete", f"CAD · FY{ds.plan_year}"),
+    vm.KPI("p_target", "Configured pipeline target", "Not configured" if annual.annual_pipeline_target is None else vm.fmt_cad(annual.annual_pipeline_target),
+           "not_configured" if annual.annual_pipeline_target is None else "complete", vm.target_source_label(annual.pipeline_target_source)),
+    vm.KPI("p_att", "Target attainment", vm.fmt_pct(annual.pipeline_target_attainment), "info", "Open pipeline ÷ target (not capped)"),
+    vm.KPI("p_bw", "Better / (worse) vs target", vm.describe_gap(annual.remaining_pipeline_target_gap), "info", "Pipeline above target = better"),
+]
+render_cards(plan_cards, secondary=True)
+for pq in vm.plan_to_make_plan(scope, annual, ds.plan_year, basis):
+    head = f"{pq.quarter} {ds.plan_year}: {vm.fmt_cad(pq.qualified_total)} qualified pipeline ({len(pq.deals)} opportunities)"
+    with st.expander(head, expanded=False):
+        if pq.deals:
+            st.dataframe(pd.DataFrame([{
+                "Client name": d.client, "Opportunity description": d.description, "Opportunity number": d.number,
+                "Stage": d.stage, "OEM amount (CAD)": d.oem, "Applicable amount (CAD)": d.amount} for d in pq.deals]),
+                hide_index=True, width="stretch",
+                column_config={"OEM amount (CAD)": st.column_config.NumberColumn(format="dollar"),
+                               "Applicable amount (CAD)": st.column_config.NumberColumn(format="dollar")})
+        else:
+            st.write("No qualified opportunities in this quarter.")
+        st.markdown(
+            f"**Subtotal:** {vm.fmt_cad(pq.qualified_total)} · **OEM:** {vm.fmt_cad(pq.oem_total)} · "
+            f"**Open pipeline (all open stages):** {vm.fmt_cad(pq.open_pipeline)} · "
+            f"**Quarter target:** {'Not configured' if pq.target is None else vm.fmt_cad(pq.target)} · "
+            f"**Target gap:** {vm.describe_gap(pq.gap)}")
+st.caption(vm.qualified_stage_assumption_text() + " The pipeline target is not an official sales quota.")
+
+# ------------------------------------------------------------------ opportunities
+st.header("Opportunities")
+table = vm.opportunity_table(ds, filtered, basis)
+optional = st.multiselect("Additional columns", vm.TABLE_OPTIONAL_COLUMNS, key="table_optional_cols")
+show_cols = vm.TABLE_DEFAULT_COLUMNS + [c for c in vm.TABLE_OPTIONAL_COLUMNS if c in optional]
+money_cfg = {c: st.column_config.NumberColumn(c, format="dollar") for c in
+             ("Amount (selected basis)", "Total (CAD)", "Security (CAD)", "OEM (CAD)", "Original amount")}
+st.dataframe(table[show_cols], hide_index=True, width="stretch", column_config={k: v for k, v in money_cfg.items() if k in show_cols})
+sub = vm.table_subtotals(filtered, basis)
+st.markdown(
+    f"**Subtotal ({sub.count} opportunit{'y' if sub.count == 1 else 'ies'}, {basis_label}):** {vm.fmt_cad(sub.selected_total)} · "
+    f"Total {vm.fmt_cad(sub.total_amount)} · Security {vm.fmt_cad(sub.security_amount)} · OEM {vm.fmt_cad(sub.oem_amount)}")
+st.caption(f"Reconciliation: open {vm.fmt_cad(sub.open_amount)} + closed-won {vm.fmt_cad(sub.won_amount)} + closed-lost "
+           f"{vm.fmt_cad(sub.lost_amount)} + unmapped stage {vm.fmt_cad(sub.unknown_stage_amount)} = {vm.fmt_cad(sub.selected_total)}"
+           + (" ✓" if sub.reconciles else " ✗") + (f" · {sub.unavailable_count} amount(s) unavailable and excluded." if sub.unavailable_count else ""))
+
+# ---- product classification (existing persistence mechanism, separate files per data source)
+summary = product_summary(ds.opportunities, ds.classification)
+if summary:
+    n_new = sum(1 for r in summary if r["Status"] == "NEW")
     with st.expander(f"Which products are Security / OEM?  ({n_new} new to classify)", expanded=n_new > 0):
+        st.caption(("Sample-mode classification (stored separately from production). " if ds.is_sample else "Saved locally in data/security_products.json. ")
+                   + "Security and OEM are independent: a product can be both, either or neither.")
         if n_new:
-            st.warning(f"{n_new} product(s) have not been classified yet. Tick the Security / OEM boxes that apply and click Save. Until then they count as not OEM (Security keeps your earlier choices).")
-        editor = summary.rename(columns={"_name": "Product"}).copy()
-        # Security: keep the saved choice; only suggest a tick for products never classified
-        editor["Security"] = [(p in sec_set) or (p not in not_set and "security" in p.lower()) for p in editor["Product"]]
-        editor["OEM"] = [p in oem_set for p in editor["Product"]]
-        editor = editor.sort_values(["Status", "Product"], key=lambda c: c.map({"NEW": 0, "Security": 1, "Other": 2}) if c.name == "Status" else c)
+            st.warning(f"{n_new} product(s) have not been classified yet. Tick the Security / OEM boxes that apply and click Save. "
+                       "Until then they count as not Security and not OEM, and totals are flagged as partial.")
+        editor = pd.DataFrame(summary)[["Security", "OEM", "Product", "Clients", "Opportunities", "Status", "Lines", "Total"]]
         edited = st.data_editor(
-            editor[["Security", "OEM", "Product", "Clients", "Opportunities", "Status", "Lines", "Total"]],
-            hide_index=True, width="stretch",
-            key=f"prod_editor_{len(sec_set)}_{len(not_set)}_{len(oem_set)}_{len(not_oem)}_{len(summary)}",
+            editor, hide_index=True, width="stretch",
+            key=f"prod_editor_{ds.source}_{len(ds.classification.security)}_{len(ds.classification.not_security)}_{len(ds.classification.oem)}_{len(ds.classification.not_oem)}_{len(summary)}",
             disabled=["Product", "Clients", "Opportunities", "Status", "Lines", "Total"],
-            column_config={
-                "Total": st.column_config.NumberColumn("Total (CAD)", format="dollar", step=1),
-                "Clients": st.column_config.TextColumn("Client name", width="medium"),
-                "Opportunities": st.column_config.TextColumn("Opportunity description", width="large"),
-            },
-        )
-        if st.button("Save classification"):
-            CLASSIFY_FILE.parent.mkdir(exist_ok=True)
-            # keep earlier choices for products not in the current data
-            known = set(edited["Product"])
-            out = {
-                "security": sorted((sec_set - known) | set(edited.loc[edited["Security"], "Product"])),
-                "not_security": sorted((not_set - known) | set(edited.loc[~edited["Security"], "Product"])),
-                "oem": sorted((oem_set - known) | set(edited.loc[edited["OEM"], "Product"])),
-                "not_oem": sorted((not_oem - known) | set(edited.loc[~edited["OEM"], "Product"])),
-            }
-            CLASSIFY_FILE.write_text(json.dumps(out, indent=2))
+            column_config={"Total": st.column_config.NumberColumn("Total (CAD)", format="dollar", step=1),
+                           "Clients": st.column_config.TextColumn("Client name", width="medium"),
+                           "Opportunities": st.column_config.TextColumn("Opportunity description", width="large")})
+        if st.button("Save classification", key="save_classification"):
+            decisions = {r["Product"]: {"security": bool(r["Security"]), "oem": bool(r["OEM"])} for _, r in edited.iterrows()}
+            save_classification(ds.classification_path, update_classification(ds.classification, decisions))
             st.rerun()
 
-    sec = pm[pm["_name"].isin(sec_set)].groupby("_oppId")["_amt"].sum()
-    id_col = "_oppId" if "_oppId" in df else "Opportunity Legacy Id"
-    df["Security Amount"] = df[id_col].map(sec).fillna(0)
-    oem = pm[pm["_name"].isin(oem_set)].groupby("_oppId")["_amt"].sum()
-    df["OEM Amount"] = df[id_col].map(oem).fillna(0)
-    if not sec_set:
-        st.info("No products are marked as Security yet. Tick them in 'Which products are Security?' and click Save.")
+# ------------------------------------------------------------------ data quality
+st.header("Data quality")
+cq = vm.collection_quality(ds)
+sq = vm.scoped_quality(ds, selected_view, scope)
+(st.success if collection.level == "success" else st.warning if collection.level == "warning" else st.error)(f"**{collection.label}.** {collection.detail}")
+with st.expander("Data Quality and Collection Diagnostics", expanded=False):
+    dc1, dc2 = st.columns(2)
+    with dc1:
+        st.markdown("**Collection level** (everything received)")
+        st.dataframe(pd.DataFrame(vm.quality_rows(cq), columns=["Diagnostic", "Count"]), hide_index=True, width="stretch")
+    with dc2:
+        st.markdown(f"**Selected view** — {view_name}")
+        st.dataframe(pd.DataFrame(vm.quality_rows(sq), columns=["Diagnostic", "Count"]), hide_index=True, width="stretch")
+    st.markdown(f"**Current filters** — {len(filtered)} of {len(scope)} opportunities in this view match "
+                + ("; ".join(active) if active else "(no filters active)") + ".")
+    excluded = cq.unverified_opportunities
+    st.caption(f"{excluded} opportunit{'y has' if excluded == 1 else 'ies have'} unverified Account Team membership and cannot be reliably "
+               "attributed to any employee, so they appear in no employee view and are excluded from every employee total and the Entire Team total.")
+    for note in cq.diagnostics_notes:
+        st.caption("• " + note)
 
-# ---------------- Report (same view as the downloadable file) ----------------
-init = {"q": [], "c": [], "s": [], "o": [], "b": "sec" if "Security Amount" in df.columns else "tot"}
-pipe_target = st.sidebar.number_input("Pipe target 4x ($M CAD)", value=PIPE_TARGET_M, step=1.0, min_value=0.0,
-                                      help="Shown in the Target Deals table. Default 24 comes from 2027 Target Deals.xlsx.")
-report_html = build_report(df, init, PLAN_YEAR, pipe_target)
-st.iframe(report_html, height="content")
-
-st.sidebar.divider()
-st.sidebar.download_button(
-    "Download report (HTML)",
-    data=report_html,
-    file_name="sales_opportunities_report.html",
-    mime="text/html",
-    help="The same view as on this page, as one file you can send. Opens in any browser.",
-)
+# ------------------------------------------------------------------ report export
+st.header("Report export")
+st.caption("Downloads a self-contained interactive HTML report (charts are bundled locally; no internet access is needed).")
+is_team_view = selected_view == TEAM_ENTITY_ID
+scope_choices = ["Entire Team report"] if is_team_view else ["Selected employee report", "Entire Team report"]
+choice = st.radio("Report scope", scope_choices, key="report_scope", horizontal=True)
+report_scope = SCOPE_TEAM if choice == "Entire Team report" else SCOPE_EMPLOYEE
+if report_scope == SCOPE_EMPLOYEE:
+    st.info(f"Contains only the opportunities associated with **{view_name}**, their own targets, and no team comparison. "
+            "All opportunities in that scope are embedded (all close years); the amount basis and filters currently selected "
+            "become the report's starting state and can be changed inside the report.")
+    authorised = True
+else:
+    st.warning(TEAM_EXPORT_WARNING)
+    st.info("Contains the deduplicated Entire Team dataset with an in-report employee selector. The currently selected amount basis "
+            "and filters become the starting state.")
+    authorised = st.checkbox("I understand this file contains underlying team data and I am authorised to share it.", key="team_export_ack")
+sig = (ds.source, ds.plan_year, report_scope, selected_view, basis.value, filters, collection.code)
+if st.button("Prepare report", key="prepare_report", disabled=not authorised):
+    st.session_state["report"] = {
+        "sig": sig,
+        "html": build_report_html(ds, report_scope, selected_view, basis, filters, collection),
+        "name": report_file_name(ds, report_scope, selected_view),
+    }
+rep = st.session_state.get("report")
+if rep and rep["sig"] == sig:
+    st.download_button("Download report (HTML)", data=rep["html"], file_name=rep["name"], mime="text/html", key="download_report",
+                       help="Static snapshot. It does not update when the dashboard data changes.")
+elif rep:
+    st.caption("The selection changed since the last report was prepared. Press Prepare report again.")

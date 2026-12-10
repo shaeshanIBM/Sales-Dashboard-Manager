@@ -1,128 +1,212 @@
-<!DOCTYPE html><html><head><meta charset="utf-8"><title>Sales Opportunities report</title>
-<style>body{font-family:-apple-system,Segoe UI,system-ui,sans-serif;margin:24px;color:#1f2328;max-width:1250px}
-h1{margin-bottom:4px}.m{color:#57606a;font-size:13px;margin-bottom:12px}
-.f{background:#f7f8fa;border:1px solid #e5e7eb;border-radius:6px;padding:8px 12px;margin-bottom:8px;font-size:13px}
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Sales Cloud Manager Dashboard report</title>
+<style>
+:root{--blue:#0f62fe;--ink:#161616;--mute:#525252;--line:#e0e0e0;--bg:#f4f4f4;--warn:#8e6a00;--bad:#a2191f}
+body{font-family:-apple-system,"Segoe UI",system-ui,sans-serif;margin:24px;color:var(--ink);max-width:1280px;font-size:14px;line-height:1.5}
+h1{margin:0 0 2px;font-size:24px}h2{font-size:17px;margin:28px 0 6px;border-bottom:2px solid var(--blue);padding-bottom:4px}h3{font-size:14px;margin:10px 0 4px}
+.m{color:var(--mute);font-size:13px;margin-bottom:8px}
+.badge{display:inline-block;padding:2px 10px;border-radius:2px;font-size:12px;font-weight:600;margin-right:6px}
+.b-sample{background:#fff1c2;color:#684e00;border:1px solid #f1c21b}.b-ok{background:#defbe6;color:#044317;border:1px solid #24a148}.b-warn{background:#fff8e1;color:#684e00;border:1px solid #f1c21b}.b-bad{background:#fff1f1;color:#750e13;border:1px solid #da1e28}.b-info{background:#edf5ff;color:#002d9c;border:1px solid #78a9ff}
+.scope{background:#edf5ff;border-left:4px solid var(--blue);padding:8px 12px;font-size:13px;margin:8px 0}
+.f{background:var(--bg);border:1px solid var(--line);border-radius:2px;padding:8px 12px;margin-bottom:8px;font-size:13px}
 .f label{margin-right:12px;white-space:nowrap;display:inline-block}.f b{margin-right:8px}
-.ks{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}.k{background:#f7f8fa;border:1px solid #e5e7eb;border-radius:6px;padding:10px 16px;min-width:150px}
-.l{font-size:12px;color:#57606a}.v{font-size:22px}.row{display:flex;gap:12px}.row>div{flex:1;min-width:0}
-table{border-collapse:collapse;font-size:12px;width:100%}th,td{border-bottom:1px solid #e5e7eb;padding:4px 8px;text-align:left}
-th{background:#f7f8fa;cursor:pointer;user-select:none;white-space:nowrap}th:hover{background:#eef0f3}td.n,th.n{text-align:right}td.x{min-width:320px;max-width:520px;white-space:normal}
-.t{border:1px solid #e5e7eb}.blocks{display:block}.blk{width:100%;margin-bottom:12px}.blk h3{margin:8px 0 4px;font-size:14px}.neg{color:#b42318}.note{color:#57606a;font-size:12px;margin:6px 0}tr.tot td{font-weight:bold;background:#f7f8fa;border-top:2px solid #1f2328}button{margin-left:8px}</style></head><body>
-<h1>Sales Opportunities</h1>
-<div class="m">Snapshot generated __GENERATED__. All amounts in CAD. Use the filters below to change the view. Data does not update.</div>
-<div class="f" id="fb"></div><div class="f" id="fq"></div><div class="f" id="fs"></div><div class="f" id="fc"></div><div class="f" id="fo"></div>
+.views button{margin:0 6px 6px 0;padding:8px 14px;border:1px solid var(--blue);background:#fff;color:var(--blue);cursor:pointer;font-size:13px}
+.views button.on{background:var(--blue);color:#fff;font-weight:600}
+.ks{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}.k{background:#fff;border:1px solid var(--line);border-top:3px solid var(--blue);padding:10px 14px;min-width:170px;flex:1}
+.k.sec{border-top-color:#8d8d8d}.l{font-size:12px;color:var(--mute)}.v{font-size:22px}.nt{font-size:11px;color:var(--mute)}
+table{border-collapse:collapse;font-size:12px;width:100%}th,td{border-bottom:1px solid var(--line);padding:4px 8px;text-align:left}
+th{background:var(--bg);cursor:pointer;user-select:none;white-space:nowrap}td.n,th.n{text-align:right}td.x{min-width:260px;max-width:480px;white-space:normal}
+.t{border:1px solid var(--line);overflow-x:auto}.blk{margin-bottom:12px}.neg{color:var(--bad)}.note{color:var(--mute);font-size:12px;margin:6px 0}
+tr.tot td{font-weight:bold;background:var(--bg);border-top:2px solid var(--ink)}button.clr{margin-left:8px}
+.row{display:flex;gap:12px}.row>div{flex:1;min-width:0}.ok{color:#198038}.na{color:var(--mute)}
+</style></head><body>
+<h1>Sales Cloud Manager Dashboard</h1>
+<div class="m" id="hdr"></div>
+<div id="badges"></div>
+<div class="scope" id="scope"></div>
+<div class="views" id="views"></div>
+<div class="f" id="fb"></div><div class="f" id="fq"></div><div class="f" id="fc"></div><div class="f" id="fs"></div><div class="f" id="fo"></div>
+<div class="note"><button class="clr" id="reset">Reset filters</button> <span id="active"></span></div>
+
+<h2 id="h-plan">Plan-year performance</h2>
+<div class="note">Plan-year figures use the whole membership scope for the plan year and are <b>not</b> affected by the filters above.</div>
+<div class="ks" id="ks-plan"></div><div class="note" id="plan-note"></div>
+<div class="t"><table id="qt"></table></div>
+
+<h2>Filtered selection</h2>
+<div class="note">A filtered subset is not annual plan performance and is not compared with any target.</div>
 <div class="ks" id="ks"></div>
 <div id="c1"></div><div class="row"><div id="c2"></div><div id="c3"></div></div><div id="c4"></div><div id="c5"></div>
-<h2 id="tdt"></h2><div class="ks" id="tds"></div><div class="blocks" id="tdb"></div><div class="note" id="tdn"></div>
-<h2>Opportunities</h2><div class="t" id="tb"></div>
+
+<h2 id="tdt"></h2><div class="blocks" id="tdb"></div><div class="note" id="tdn"></div>
+
+<h2>Opportunities</h2><div class="t" id="tb"></div><div class="note" id="sub"></div>
 <script>__PLOTLY__</script>
+<script>__CORE__</script>
 <script>
 const DATA = __DATA__;
-const R = DATA.rows, init = DATA.init;
-const esc = v => String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-const fmt = v => '$' + Math.round(v).toLocaleString('en-US');
-const uniq = k => [...new Set(R.map(r => r[k]))].sort();
-const groups = {q: uniq('q'), c: uniq('a'), s: uniq('s'), o: uniq('o')};
-const sel = {q: new Set(init.q), c: new Set(init.c || []), s: new Set(init.s), o: new Set(init.o)};
+const C = SalesCore, esc = C.esc;
+const R = DATA.rows, META = DATA.meta, init = DATA.init, Y = META.planYear, TEAM = DATA.teamId;
+const fmt = v => v === null || v === undefined ? 'N/A' : (v < 0 ? '-$' : '$') + Math.abs(Math.round(v)).toLocaleString('en-US');
+const fmtM = v => v === null || v === undefined ? 'N/A' : '$' + (v / 1e6).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + 'M';
+const pct = v => v === null || v === undefined ? 'N/A' : v.toFixed(1) + '%';
+const gapText = g => g === null ? 'N/A — no target configured' : (g > 0 ? fmt(g) + ' remaining to target' : (g < 0 ? fmt(-g) + ' above target' : 'At target'));
+let view = DATA.initialView, basis = init.b, sortKey = 'amt', sortDir = -1;
+const sel = {q: new Set(init.q), c: new Set(init.c), s: new Set(init.s), o: new Set(init.o)};
 const titles = {q: 'Close quarter', c: 'Client', s: 'Stage', o: 'Owner'}, ids = {q: 'fq', c: 'fc', s: 'fs', o: 'fo'};
-let basis = init.b;
-let sortKey = 'amt', sortDir = -1;
+const partial = META.completeness.code !== 'complete';
+const basisName = () => basis === 'sec' ? 'Security-only' : 'Total opportunity';
 
-function drawFilters() {
+function viewRows() { return C.rowsForView(R, view, TEAM); }
+function groups(rows) {
+  const lab = new Map(); rows.forEach(r => lab.set(r.ai, r.a));
+  const dup = new Set(); const seen = new Set();
+  lab.forEach(n => { if (seen.has(n)) dup.add(n); seen.add(n); });
+  return {
+    q: [...new Set(rows.map(r => r.q))].sort(),
+    c: [...lab.entries()].map(([k, n]) => [k, dup.has(n) ? n + ' (' + k + ')' : n]).sort((a, b) => a[1].localeCompare(b[1])),
+    s: [...new Set(rows.map(r => r.s))].sort(),
+    o: [...new Set(rows.map(r => r.o))].filter(Boolean).sort()
+  };
+}
+function pruneSel(g) {
+  sel.q = new Set([...sel.q].filter(v => g.q.includes(v)));
+  const keys = g.c.map(x => x[0]); sel.c = new Set([...sel.c].filter(v => keys.includes(v)));
+  sel.s = new Set([...sel.s].filter(v => g.s.includes(v))); sel.o = new Set([...sel.o].filter(v => g.o.includes(v)));
+}
+function drawControls() {
+  const rows = viewRows(), g = groups(rows); pruneSel(g);
   for (const k of ['q', 'c', 's', 'o']) {
-    document.getElementById(ids[k]).innerHTML = '<b>' + titles[k] + '</b>' + groups[k].map(v =>
-      '<label><input type="checkbox" data-k="' + k + '" value="' + esc(v) + '"' + (sel[k].has(v) ? ' checked' : '') + '> ' + esc(v) + '</label>').join('') +
-      '<button data-clear="' + k + '">All</button>';
+    const opts = k === 'c' ? g.c : g[k].map(v => [v, v]);
+    document.getElementById(ids[k]).innerHTML = '<b>' + titles[k] + '</b>' + opts.map(([v, l]) =>
+      '<label><input type="checkbox" data-k="' + k + '" value="' + esc(v) + '"' + (sel[k].has(v) ? ' checked' : '') + '> ' + esc(l) + '</label>').join('');
   }
-  document.getElementById('fb').style.display = DATA.hasSec ? '' : 'none';
   document.getElementById('fb').innerHTML = '<b>Amount shown</b><label><input type="radio" name="b" value="sec"' + (basis === 'sec' ? ' checked' : '') +
     '> Security only</label><label><input type="radio" name="b" value="tot"' + (basis === 'tot' ? ' checked' : '') + '> Total opportunity</label>';
+  document.getElementById('views').innerHTML = DATA.views.length > 1
+    ? '<b>Employee Sales View</b><br>' + DATA.views.map(v => '<button data-view="' + esc(v.id) + '" class="' + (v.id === view ? 'on' : '') + '">' + esc(v.label) + '</button>').join('')
+    : '';
+  const lbl = Object.fromEntries(g.c);
+  const act = [];
+  if (sel.q.size) act.push('Close quarter: ' + [...sel.q].join(', '));
+  if (sel.c.size) act.push('Client: ' + [...sel.c].map(k => lbl[k] || k).join(', '));
+  if (sel.s.size) act.push('Stage: ' + [...sel.s].join(', '));
+  if (sel.o.size) act.push('Owner: ' + [...sel.o].join(', '));
+  document.getElementById('active').textContent = act.length ? 'Active filters — ' + act.join(' | ') : 'No filters active.';
 }
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.name === 'b') { basis = t.value; }
+  if (t.name === 'b') basis = t.value;
   else if (t.dataset.k) { t.checked ? sel[t.dataset.k].add(t.value) : sel[t.dataset.k].delete(t.value); }
-  render();
+  drawControls(); render();
 });
 document.addEventListener('click', e => {
-  const k = e.target.dataset && e.target.dataset.clear;
-  if (k) { sel[k].clear(); drawFilters(); render(); }
+  const v = e.target.dataset && e.target.dataset.view;
+  if (v) { view = v; drawControls(); render(); return; }
+  if (e.target.id === 'reset') { for (const k of Object.keys(sel)) sel[k].clear(); drawControls(); render(); return; }
+  const th = e.target.closest && e.target.closest('th[data-sort]');
+  if (th) { const k = th.dataset.sort; if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = (k === 'amt' || k === 't' || k === 'sec' || k === 'oem') ? -1 : 1; } render(); }
 });
 
-const sumBy = (rows, key) => { const m = new Map(); rows.forEach(r => m.set(r[key], (m.get(r[key]) || 0) + r.amt)); return m; };
 const layout = (title, extra) => Object.assign({title: {text: title}, margin: {t: 50, l: 70, r: 20, b: 70}}, extra || {});
 const money = {tickprefix: '$', tickformat: ',.0f'};
-function bar(id, title, m, horizontal, sortDesc, limit) {
-  let e = [...m.entries()];
-  if (sortDesc) e.sort((a, b) => b[1] - a[1]); else e.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
-  if (limit) e = e.slice(0, limit);
-  if (horizontal) e.reverse();
+function bar(id, title, entries, horizontal) {
+  const el = document.getElementById(id);
+  if (!entries.length) { el.innerHTML = '<div class="note">' + esc(title) + ': no eligible opportunities for the current selection.</div>'; return; }
+  let e = entries.slice(); if (horizontal) e.reverse();
   const x = e.map(a => a[0]), y = e.map(a => a[1]), text = y.map(fmt);
-  Plotly.react(id, [horizontal ? {type: 'bar', orientation: 'h', x: y, y: x, text, hovertemplate: '%{y}: %{text}<extra></extra>'}
-                              : {type: 'bar', x, y, text, textposition: 'auto', hovertemplate: '%{x}: %{text}<extra></extra>'}],
+  Plotly.react(id, [horizontal ? {type: 'bar', orientation: 'h', x: y, y: x, text, marker: {color: '#0f62fe'}, hovertemplate: '%{y}: %{text}<extra></extra>'}
+                              : {type: 'bar', x, y, text, textposition: 'auto', marker: {color: '#0f62fe'}, hovertemplate: '%{x}: %{text}<extra></extra>'}],
     layout(title, horizontal ? {xaxis: Object.assign({title: 'Amount (CAD)'}, money)} : {yaxis: Object.assign({title: 'Amount (CAD)'}, money)}), {displayModeBar: false});
 }
+const card = (l, v, n, cls) => '<div class="k ' + (cls || '') + '"><div class="l">' + esc(l) + '</div><div class="v">' + esc(v) + '</div><div class="nt">' + esc(n) + '</div></div>';
+const compl = () => partial ? 'Known partial total' : 'Complete total';
+
 function render() {
-  let rows = R.filter(r => (!sel.q.size || sel.q.has(r.q)) && (!sel.c.size || sel.c.has(r.a)) && (!sel.s.size || sel.s.has(r.s)) && (!sel.o.size || sel.o.has(r.o)))
-    .map(r => Object.assign({}, r, {amt: basis === 'sec' && DATA.hasSec ? r.sec : r.t}))
-    .filter(r => !(basis === 'sec' && DATA.hasSec) || r.amt > 0);
-  const won = rows.filter(r => /won/i.test(r.s)), open = rows.filter(r => !/won|lost/i.test(r.s));
-  const sum = a => a.reduce((t, r) => t + r.amt, 0);
-  document.getElementById('ks').innerHTML = [['Opportunities', rows.length.toLocaleString('en-US')], ['Open pipeline (CAD)', fmt(sum(open))], ['Closed won (CAD)', fmt(sum(won))]]
-    .map(k => '<div class="k"><div class="l">' + k[0] + '</div><div class="v">' + k[1] + '</div></div>').join('');
-  bar('c1', 'Amount by close quarter (CAD)', sumBy(rows, 'q'), false, false);
-  bar('c2', 'Amount by stage (CAD)', sumBy(rows, 's'), false, true);
-  bar('c3', 'Amount by owner (CAD)', sumBy(rows, 'o'), true, true);
-  const mm = sumBy(rows.filter(r => r.m), 'm'), me = [...mm.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  Plotly.react('c4', [{type: 'scatter', mode: 'lines+markers', x: me.map(a => a[0]), y: me.map(a => a[1])}],
+  const rows = viewRows(), tg = DATA.targets[view] || {annualTarget: null, annualQuota: null, quarterly: {}};
+  const vlabel = (DATA.views.find(v => v.id === view) || {label: ''}).label;
+  document.getElementById('hdr').textContent = 'Generated ' + META.generated + ' · Plan year ' + Y + ' · All amounts CAD · ' + vlabel;
+  document.getElementById('badges').innerHTML =
+    (META.isSample ? '<span class="badge b-sample">SAMPLE DATA</span>' : '') +
+    '<span class="badge ' + (META.completeness.code === 'complete' ? 'b-ok' : 'b-warn') + '">' + esc(META.completeness.label) + '</span>' +
+    '<span class="badge b-info">' + esc(META.scopeLabel) + '</span>';
+  document.getElementById('scope').textContent = META.exportScope;
+
+  // ---- plan-year performance (unfiltered by analytical filters)
+  const a = C.annual(rows, basis, Y, tg), qs = C.quarterly(rows, basis, Y, tg);
+  document.getElementById('h-plan').textContent = Y + ' Plan to Make Plan — ' + vlabel;
+  document.getElementById('ks-plan').innerHTML = [
+    card('Associated opportunities', a.count.toLocaleString('en-US'), 'FY' + Y + ' close dates'),
+    card('Associated accounts', a.accounts.toLocaleString('en-US'), 'FY' + Y),
+    card('Open pipeline', fmt(a.open), 'CAD · FY' + Y + ' · ' + basisName() + ' · ' + compl()),
+    card('Qualified pipeline', fmt(a.qualified), 'CAD · FY' + Y + ' · ' + compl()),
+    card('Associated closed-won', fmt(a.won), 'CAD · FY' + Y + ' · not credited sales'),
+    card('Pipeline target', tg.annualTarget === null ? 'Not configured' : fmt(tg.annualTarget), tg.annualTargetSource || ''),
+    card('Pipeline target attainment', pct(a.attainment), 'Open ÷ target · not capped at 100%'),
+    card('Pipeline target gap', gapText(a.gap), 'CAD · target − open pipeline')
+  ].join('');
+  document.getElementById('plan-note').innerHTML =
+    'Official quota attainment: Unavailable — verified sales credit not provided.<br>Associated closed-won ÷ annual sales quota: ' +
+    (a.closedWonProxy === null ? 'N/A — no annual sales quota configured' : pct(a.closedWonProxy) + ' (proxy — NOT official quota attainment)') +
+    '<br>Pipeline coverage: ' + (a.coverage === null ? 'N/A' : a.coverage.toFixed(2) + 'x') + '. ' + esc(META.qualifiedNote);
+  document.getElementById('qt').innerHTML = '<tr><th>Quarter</th><th class="n">Opps</th><th class="n">Open pipeline</th><th class="n">Qualified</th><th class="n">Closed-won</th><th class="n">Target</th><th class="n">Attainment</th><th>Gap</th></tr>' +
+    qs.map(q => '<tr><td>' + q.quarter + ' ' + Y + '</td><td class="n">' + q.count + '</td><td class="n">' + fmt(q.open) + '</td><td class="n">' + fmt(q.qualified) + '</td><td class="n">' + fmt(q.won) +
+      '</td><td class="n">' + (q.target === null ? 'Not configured' : fmt(q.target)) + '</td><td class="n">' + pct(q.attainment) + '</td><td>' + esc(gapText(q.gap)) + '</td></tr>').join('') +
+    '<tr class="tot"><td>FY' + Y + '</td><td class="n">' + a.count + '</td><td class="n">' + fmt(a.open) + '</td><td class="n">' + fmt(a.qualified) + '</td><td class="n">' + fmt(a.won) +
+    '</td><td class="n">' + (a.target === null ? 'Not configured' : fmt(a.target)) + '</td><td class="n">' + pct(a.attainment) + '</td><td>' + esc(gapText(a.gap)) + '</td></tr>';
+
+  // ---- filtered selection
+  const f = C.applyFilters(rows, sel), fm = C.metrics(f, basis);
+  document.getElementById('ks').innerHTML = [
+    card('Opportunities', fm.count.toLocaleString('en-US'), 'filtered selection (all years)', 'sec'),
+    card('Open pipeline', fmt(fm.open), 'CAD · ' + basisName() + ' · filtered subset', 'sec'),
+    card('Qualified pipeline', fmt(fm.qualified), 'CAD · filtered subset', 'sec'),
+    card('Closed-won', fmt(fm.won), 'CAD · filtered subset', 'sec')
+  ].join('');
+  const withAmt = f.map(r => Object.assign({}, r, {amt: C.amountOf(r, basis)}));
+  bar('c1', 'Amount by close quarter (CAD)', C.groupSum(f, r => r.q, basis).sort((p, q) => p[0].localeCompare(q[0])), false);
+  bar('c2', 'Amount by stage (CAD)', C.groupSum(f, r => r.s, basis).sort((p, q) => q[1] - p[1]), false);
+  bar('c3', 'Amount by owner (CAD)', C.groupSum(f, r => r.o, basis).sort((p, q) => q[1] - p[1]), true);
+  const me = C.groupSum(f, r => r.m, basis).sort((p, q) => p[0].localeCompare(q[0]));
+  if (me.length) Plotly.react('c4', [{type: 'scatter', mode: 'lines+markers', x: me.map(x => x[0]), y: me.map(x => x[1]), line: {color: '#0f62fe'}}],
     layout('Amount by expected close month (CAD)', {yaxis: Object.assign({title: 'Amount (CAD)'}, money)}), {displayModeBar: false});
-  bar('c5', 'Top 10 accounts (CAD)', sumBy(rows, 'a'), false, true, 10);
-  renderTargets(rows);
-  const cols = [
-    ['Opportunity', 'n', false], ['Account', 'a', false], ['Stage', 's', false], ['Owner', 'o', false],
-    ['Close date', 'd', false], ['Quarter', 'q', false], ['Amount shown (CAD)', 'amt', true],
-  ].concat(DATA.hasSec ? [['Total (CAD)', 't', true], ['Security (CAD)', 'sec', true]] : []).concat([['Next step', 'x', false]]);
-  const cmp = (x, y) => (typeof x === 'number' && typeof y === 'number') ? x - y : String(x).localeCompare(String(y), undefined, {numeric: true, sensitivity: 'base'});
-  rows.sort((p, q) => sortDir * cmp(p[sortKey], q[sortKey]));
-  document.getElementById('tb').innerHTML = '<table><tr>' + cols.map(c =>
-    '<th data-sort="' + c[1] + '"' + (c[2] ? ' class="n"' : '') + ' title="Click to sort">' + c[0] + (sortKey === c[1] ? (sortDir > 0 ? ' \u25B2' : ' \u25BC') : '') + '</th>').join('') + '</tr>' +
-    rows.map(r => '<tr><td>' + esc(r.n) + '</td><td>' + esc(r.a) + '</td><td>' + esc(r.s) + '</td><td>' + esc(r.o) + '</td><td>' + esc(r.d) + '</td><td>' + esc(r.q) + '</td><td class="n">' + fmt(r.amt) + '</td>' +
-      (DATA.hasSec ? '<td class="n">' + fmt(r.t) + '</td><td class="n">' + fmt(r.sec) + '</td>' : '') + '<td class="x">' + esc(r.x) + '</td></tr>').join('') +
-    '<tr class="tot"><td colspan="6">Subtotal (' + rows.length + ' opportunit' + (rows.length === 1 ? 'y' : 'ies') + ')</td><td class="n">' + fmt(sum(rows)) + '</td>' +
-    (DATA.hasSec ? '<td class="n">' + fmt(rows.reduce((a, r) => a + r.t, 0)) + '</td><td class="n">' + fmt(rows.reduce((a, r) => a + r.sec, 0)) + '</td>' : '') +
-    '<td></td></tr></table>';
+  else document.getElementById('c4').innerHTML = '<div class="note">Amount by expected close month: no eligible opportunities for the current selection.</div>';
+  bar('c5', 'Top 10 accounts (CAD)', C.groupSum(f, r => r.a, basis).sort((p, q) => q[1] - p[1]).slice(0, 10), false);
+
+  renderPlan(rows, tg);
+
+  // ---- opportunities table
+  const cols = [['Opportunity', 'n', false], ['Account', 'a', false], ['Stage', 's', false], ['Owner', 'o', false], ['Close date', 'd', false], ['Quarter', 'q', false],
+    ['Amount shown (CAD)', 'amt', true], ['Total (CAD)', 't', true], ['Security (CAD)', 'sec', true], ['OEM (CAD)', 'oem', true], ['Membership', 'ms', false], ['Products', 'ps', false], ['Next step', 'x', false]];
+  const cmp = (x, y) => (x === null && y === null) ? 0 : x === null ? 1 : y === null ? -1 : (typeof x === 'number' && typeof y === 'number') ? x - y : String(x).localeCompare(String(y), undefined, {numeric: true, sensitivity: 'base'});
+  const sorted = withAmt.slice().sort((p, q) => sortDir * cmp(p[sortKey], q[sortKey]));
+  const money0 = v => v === null ? '<span class="na">unavailable</span>' : fmt(v);
+  document.getElementById('tb').innerHTML = '<table><tr>' + cols.map(c => '<th data-sort="' + c[1] + '"' + (c[2] ? ' class="n"' : '') + ' title="Click to sort">' + c[0] + (sortKey === c[1] ? (sortDir > 0 ? ' \u25B2' : ' \u25BC') : '') + '</th>').join('') + '</tr>' +
+    sorted.map(r => '<tr><td>' + esc(r.n) + '</td><td>' + esc(r.a) + '</td><td>' + esc(r.s) + '</td><td>' + esc(r.o) + '</td><td>' + esc(r.d) + '</td><td>' + esc(r.q) + '</td><td class="n">' + money0(r.amt) +
+      '</td><td class="n">' + money0(r.t) + '</td><td class="n">' + money0(r.sec) + '</td><td class="n">' + money0(r.oem) + '</td><td>' + esc(r.ms) + '</td><td>' + esc(r.ps) + '</td><td class="x">' + esc(r.x) + '</td></tr>').join('') +
+    '<tr class="tot"><td colspan="6">Subtotal (' + f.length + ' opportunit' + (f.length === 1 ? 'y' : 'ies') + ')</td><td class="n">' + fmt(C.sumAmounts(f, basis).total) + '</td><td class="n">' + fmt(C.sumAmounts(f, 'tot').total) +
+    '</td><td class="n">' + fmt(C.sumAmounts(f, 'sec').total) + '</td><td class="n">' + fmt(f.reduce((s, r) => s + (r.oem === null ? 0 : C.cents(r.oem)), 0) / 100) + '</td><td colspan="3"></td></tr></table>';
+  const miss = C.sumAmounts(f, basis).missing;
+  document.getElementById('sub').textContent = 'Subtotal = known ' + basisName() + ' amounts. ' + (miss ? miss + ' opportunit' + (miss === 1 ? 'y has' : 'ies have') + ' an unavailable amount (shown as "unavailable", excluded from totals, never counted as zero).' : 'All amounts available.') +
+    ' Subtotal reconciliation: open ' + fmt(C.sumCat(f, basis, 'open', false)) + ' + closed-won ' + fmt(C.sumCat(f, basis, 'won', false)) + ' + closed-lost ' + fmt(C.sumCat(f, basis, 'lost', false)) + ' + unmapped stage ' + fmt(C.sumCat(f, basis, 'unknown', false)) + '.';
 }
-function renderTargets(rows) {
-  // Target Deals uses the Security amount only; opportunities with no Security lines are left out.
-  const Y = DATA.planYear, mm = v => (v / 1e6).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-  const val = r => DATA.hasSec ? r.sec : r.t;
-  const inYear = rows.filter(r => r.q.startsWith(Y + ' ') && val(r) > 0);
-  const pipe = inYear.reduce((a, r) => a + val(r), 0) / 1e6, bw = pipe - DATA.target;
-  document.getElementById('tdt').textContent = Y + ' Plan to Make Plan: FY Target';
-  document.getElementById('tds').innerHTML = [['Full Year Pipe ($M CAD)', '$' + pipe.toFixed(2), ''], ['Pipe Target 4x ($M CAD)', '$' + DATA.target.toFixed(2), ''],
-    ['B/(W) ($M CAD)', (bw < 0 ? '($' + Math.abs(bw).toFixed(2) + ')' : '$' + bw.toFixed(2)), bw < 0 ? 'neg' : '']]
-    .map(k => '<div class="k"><div class="l">' + k[0] + '</div><div class="v ' + k[2] + '">' + k[1] + '</div></div>').join('');
+function renderPlan(rows, tg) {
+  const mm = v => (v / 1e6).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  document.getElementById('tdt').textContent = Y + ' Target Deals (qualified open pipeline by quarter, ' + basisName() + ')';
   let html = '';
-  for (let q = 1; q <= 4; q++) {
-    const list = inYear.filter(r => r.q === Y + ' Q' + q).sort((a, b) => val(b) - val(a));
-    const tot = list.reduce((a, r) => a + val(r), 0), oem = list.reduce((a, r) => a + r.oem, 0);
-    const qTarget = DATA.target * 1e6 / 4, qbw = tot - qTarget;
-    html += '<div class="blk"><h3>' + q + 'Q ' + Y + ': $' + mm(tot) + 'M Qualified Pipeline</h3><div class="t"><table><tr><th>Client Name</th><th>Opportunity Description</th><th>Opportunity Number</th><th class="n">OEM $M (CAD)</th><th class="n">Total TCV $M (CAD)</th></tr>' +
-      (list.length ? list.map(r => '<tr><td>' + esc(r.a) + '</td><td>' + esc(r.n) + '</td><td>' + esc(r.id) + '</td><td class="n">' + mm(r.oem) + '</td><td class="n">' + mm(val(r)) + '</td></tr>').join('')
-                   : '<tr><td colspan="5">No opportunities</td></tr>') +
-      '<tr class="tot"><td colspan="3">Subtotal (' + list.length + ')</td><td class="n">' + mm(oem) + '</td><td class="n">' + mm(tot) + '</td></tr>' +
-      '<tr class="tot"><td colspan="4">Quarter Pipe Target 4x ($M CAD)</td><td class="n">' + mm(qTarget) + '</td></tr>' +
-      '<tr class="tot"><td colspan="4">B/(W) vs target ($M CAD)</td><td class="n ' + (qbw < 0 ? 'neg' : '') + '">' + (qbw < 0 ? '(' + mm(-qbw) + ')' : mm(qbw)) + '</td></tr></table></div></div>';
+  for (const q of C.QUARTERS) {
+    const list = C.planDeals(rows, basis, Y, q);
+    const tot = list.reduce((s, r) => s + C.cents(C.amountOf(r, basis)), 0) / 100, oem = list.reduce((s, r) => s + (r.oem === null ? 0 : C.cents(r.oem)), 0) / 100;
+    const qm = C.quarterly(rows, basis, Y, tg).find(x => x.quarter === q);
+    html += '<div class="blk"><h3>' + q + ' ' + Y + ': $' + mm(tot) + 'M qualified pipeline</h3><div class="t"><table><tr><th>Client Name</th><th>Opportunity Description</th><th>Opportunity Number</th><th>Stage</th><th class="n">OEM $M (CAD)</th><th class="n">Amount $M (CAD)</th></tr>' +
+      (list.length ? list.map(r => '<tr><td>' + esc(r.a) + '</td><td>' + esc(r.n) + '</td><td>' + esc(r.lid || r.id) + '</td><td>' + esc(r.s) + '</td><td class="n">' + (r.oem === null ? '—' : mm(r.oem)) + '</td><td class="n">' + mm(C.amountOf(r, basis)) + '</td></tr>').join('')
+                   : '<tr><td colspan="6">No qualified opportunities</td></tr>') +
+      '<tr class="tot"><td colspan="4">Subtotal (' + list.length + ')</td><td class="n">' + mm(oem) + '</td><td class="n">' + mm(tot) + '</td></tr>' +
+      '<tr class="tot"><td colspan="5">Open pipeline, all open stages ($M CAD)</td><td class="n">' + mm(qm.open) + '</td></tr>' +
+      '<tr class="tot"><td colspan="5">Quarter pipeline target ($M CAD)</td><td class="n">' + (qm.target === null ? 'Not configured' : mm(qm.target)) + '</td></tr>' +
+      '<tr class="tot"><td colspan="5">Better / (worse) vs target</td><td class="n ' + (qm.gap !== null && qm.gap > 0 ? 'neg' : '') + '">' + (qm.gap === null ? 'N/A' : (qm.gap > 0 ? '(' + mm(qm.gap) + ') remaining' : mm(-qm.gap) + ' above')) + '</td></tr></table></div></div>';
   }
   document.getElementById('tdb').innerHTML = html;
-  document.getElementById('tdn').textContent = 'Total TCV $M (CAD) = Security amount only (products ticked as Security in the dashboard). OEM $M (CAD) = products ticked as OEM. Quarter target = Pipe Target 4x divided by 4. Opportunities with no Security lines, and those closing outside ' + Y + ', are not shown here.';
+  document.getElementById('tdn').textContent = 'Amount = ' + basisName() + ' amount. OEM = products classified as OEM. Only open opportunities in a configured qualified stage are listed. Quarter targets are the configured quarterly pipeline targets (or quota × coverage multiplier); there is no automatic annual ÷ 4 split. ' + META.qualifiedNote;
 }
-document.addEventListener('click', e => {
-  const th = e.target.closest && e.target.closest('th[data-sort]');
-  if (!th) return;
-  const k = th.dataset.sort;
-  if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = (k === 'amt' || k === 't' || k === 'sec') ? -1 : 1; }
-  render();
-});
-drawFilters(); render();
+drawControls(); render();
 </script></body></html>

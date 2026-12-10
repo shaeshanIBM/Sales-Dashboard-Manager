@@ -100,10 +100,19 @@ def load_employee_config(
 
 def load_target_config(
     path: Optional[Union[str, Path]] = None,
+    year: Optional[int] = None,
 ) -> Dict[str, TargetConfig]:
     """Load and validate target configuration from JSON file.
 
     If path is None, tries `config/targets.json`, falling back to `config/targets.example.json`.
+
+    Two layouts are supported:
+      * legacy (Milestone 2): top-level `team_target` / `employee_targets`, one `target_year` each.
+      * multi-year (Milestone 4): `{"years": {"2027": {"team_target": ..., "employee_targets": ...}}}`.
+
+    If `year` is given, only targets for that year are returned (so 2027 targets are never
+    silently applied to another plan year). If `year` is None the legacy top-level entries
+    are returned unchanged.
 
     Returns:
         Dict mapping entity_id (e.g. 'team_entire', 'emp_...') -> TargetConfig
@@ -130,6 +139,12 @@ def load_target_config(
 
     if not isinstance(data, dict):
         raise ValueError(f"Target configuration root must be a JSON object, got {type(data).__name__}")
+
+    if year is not None and isinstance(data.get("years"), dict):
+        data = data["years"].get(str(year), {})
+        if not isinstance(data, dict):
+            return {}
+        data = {**data, "target_year": year}
 
     target_year = data.get("target_year", 2027)
     configs: Dict[str, TargetConfig] = {}
@@ -162,7 +177,70 @@ def load_target_config(
             )
             configs[eid] = emp_cfg
 
+    if year is not None:
+        configs = {k: v for k, v in configs.items() if v.target_year == year}
+
     return configs
+
+
+def target_config_to_dict(cfg: TargetConfig) -> Dict[str, Any]:
+    """Serialize a TargetConfig using exactly the fields `load_target_config` reads.
+
+    `verified_credited_sales` is intentionally not persisted: official credited sales
+    must come from a verified source, not from a local editing form.
+    """
+    return {
+        "entity_id": cfg.entity_id,
+        "target_year": cfg.target_year,
+        "annual_quota": cfg.annual_quota,
+        "annual_pipeline_target": cfg.annual_pipeline_target,
+        "quarterly_quotas": dict(cfg.quarterly_quotas),
+        "quarterly_pipeline_targets": dict(cfg.quarterly_pipeline_targets),
+        "pipeline_coverage_multiplier": cfg.pipeline_coverage_multiplier,
+    }
+
+
+def save_target_config(
+    path: Union[str, Path],
+    configs: Dict[str, TargetConfig],
+    year: int,
+    team_entity_id: str = "team_entire",
+) -> None:
+    """Persist the targets for one plan year to `path` (multi-year layout).
+
+    Other years already stored in the file are preserved. A legacy top-level layout in the
+    existing file is migrated into the `years` mapping under its own `target_year`.
+    """
+    p = Path(path)
+    existing: Dict[str, Any] = {}
+    if p.exists():
+        try:
+            loaded = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                existing = loaded
+        except json.JSONDecodeError:
+            existing = {}
+
+    years: Dict[str, Any] = dict(existing.get("years") or {})
+    if ("team_target" in existing or "employee_targets" in existing):
+        legacy_year = str(existing.get("target_year", 2027))
+        years.setdefault(legacy_year, {
+            k: existing[k] for k in ("team_target", "employee_targets") if k in existing
+        })
+
+    block: Dict[str, Any] = {"employee_targets": {}}
+    for eid, cfg in configs.items():
+        if cfg.target_year != year:
+            continue
+        if eid == team_entity_id:
+            block["team_target"] = target_config_to_dict(cfg)
+        else:
+            block["employee_targets"][eid] = target_config_to_dict(cfg)
+    years[str(year)] = block
+
+    out = {"schema_version": "1.1", "years": dict(sorted(years.items()))}
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(out, indent=2), encoding="utf-8")
 
 
 def parse_payload(

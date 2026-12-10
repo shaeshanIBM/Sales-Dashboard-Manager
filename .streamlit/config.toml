@@ -6,3 +6,14 @@ headless = true
 [browser]
 gatherUsageStats = false
 serverAddress = "127.0.0.1"
+
+# Restrained IBM-inspired palette: IBM blue accent on neutral white / grey surfaces.
+[theme]
+primaryColor = "#0f62fe"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f4f4f4"
+textColor = "#161616"
+
+[client]
+# Hides the Deploy button; this dashboard is local-only and must never be deployed.
+toolbarMode = "minimal"

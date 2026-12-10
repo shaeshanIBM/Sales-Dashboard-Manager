@@ -657,10 +657,10 @@ def calculate_quarterly_metrics(
     return quarterly_results
 
 
-def calculate_employee_metrics(
-    employee_id: str,
+def calculate_scope_metrics(
+    entity_id: str,
     display_name: str,
-    opportunities: Iterable[Opportunity],
+    scope_opps: Iterable[Opportunity],
     target_config: Optional[TargetConfig] = None,
     plan_year: int = 2027,
     quarter: Optional[str] = None,
@@ -671,28 +671,30 @@ def calculate_employee_metrics(
     owner_filter: Optional[str] = None,
     account_filter: Optional[str] = None,
     qualified_stages: Optional[Set[str]] = None,
+    filtered_opps: Optional[List[Opportunity]] = None,
 ) -> EmployeeMetrics:
-    """Calculate complete financial and performance metrics for a specific employee."""
-    # 1. Filter opportunities by verified employee association
-    emp_opps = filter_by_employee(opportunities, employee_id)
+    """Calculate complete metrics for an already-scoped set of opportunities.
 
-    # 2. Apply optional analytical filters
-    filtered_opps = _apply_filters(
-        emp_opps,
-        plan_year=plan_year,
-        quarter=quarter,
-        stage_filter=stage_filter,
-        owner_filter=owner_filter,
-        account_filter=account_filter,
-    )
+    `scope_opps` is the employee (or deduplicated Entire Team) membership scope, before any
+    analytical filter. The annual/quarterly breakdown is always computed from `scope_opps`
+    for `plan_year` so it is never affected by analytical filters.
 
-    # 3. Calculate year-scoped opps for annual/quarterly alignment
-    year_opps = [
-        o for o in emp_opps
-        if parse_close_date_quarter(o.close_date)[0] == plan_year
-    ]
+    By default the headline figures are computed on `scope_opps` narrowed by `plan_year`,
+    `quarter`, `stage_filter`, `owner_filter` and `account_filter`. A caller that needs
+    richer (multi-select) filtering can pass its own `filtered_opps`; every figure is still
+    produced by the same validated primitives below.
+    """
+    scope_list = list(scope_opps)
+    if filtered_opps is None:
+        filtered_opps = _apply_filters(
+            scope_list,
+            plan_year=plan_year,
+            quarter=quarter,
+            stage_filter=stage_filter,
+            owner_filter=owner_filter,
+            account_filter=account_filter,
+        )
 
-    # Calculate metrics on the filtered set
     open_pipe = calculate_open_pipeline(filtered_opps, basis, security_product_names)
     qual_pipe = calculate_qualified_pipeline(filtered_opps, basis, security_product_names, qualified_stages)
     won_val = calculate_closed_won(filtered_opps, basis, security_product_names)
@@ -732,9 +734,9 @@ def calculate_employee_metrics(
 
     closed_won_proxy = calculate_associated_closed_won_proxy(won_val, annual_quota)
 
-    # Quarterly breakdown (calculated on year-scoped opportunities)
+    # Quarterly breakdown (calculated on the year-scoped membership scope, never on analytical filters)
     quarterly_data = calculate_quarterly_metrics(
-        emp_opps,
+        scope_list,
         target_config=target_config,
         plan_year=plan_year,
         basis=basis,
@@ -753,7 +755,7 @@ def calculate_employee_metrics(
     }
 
     return EmployeeMetrics(
-        entity_id=employee_id,
+        entity_id=entity_id,
         display_name=display_name,
         target_year=plan_year,
         amount_basis=basis,
@@ -782,6 +784,39 @@ def calculate_employee_metrics(
         associated_closed_won_proxy=closed_won_proxy,
         quarterly=quarterly_data,
         data_quality={"missing_probability_open_count": miss_prob_cnt},
+    )
+
+
+def calculate_employee_metrics(
+    employee_id: str,
+    display_name: str,
+    opportunities: Iterable[Opportunity],
+    target_config: Optional[TargetConfig] = None,
+    plan_year: int = 2027,
+    quarter: Optional[str] = None,
+    basis: AmountBasis = AmountBasis.TOTAL,
+    security_product_names: Optional[Set[str]] = None,
+    oem_product_names: Optional[Set[str]] = None,
+    stage_filter: Optional[str] = None,
+    owner_filter: Optional[str] = None,
+    account_filter: Optional[str] = None,
+    qualified_stages: Optional[Set[str]] = None,
+) -> EmployeeMetrics:
+    """Calculate complete financial and performance metrics for a specific employee."""
+    return calculate_scope_metrics(
+        entity_id=employee_id,
+        display_name=display_name,
+        scope_opps=filter_by_employee(opportunities, employee_id),
+        target_config=target_config,
+        plan_year=plan_year,
+        quarter=quarter,
+        basis=basis,
+        security_product_names=security_product_names,
+        oem_product_names=oem_product_names,
+        stage_filter=stage_filter,
+        owner_filter=owner_filter,
+        account_filter=account_filter,
+        qualified_stages=qualified_stages,
     )
 
 
@@ -805,105 +840,20 @@ def calculate_team_metrics(
     Uses deduplicated union of opportunities so each unique opportunity is counted once.
     Does NOT sum individual employee pipelines.
     """
-    # 1. Filter unique union of team opportunities
-    team_opps = filter_entire_team(opportunities, employee_ids)
-
-    # 2. Apply filters
-    filtered_opps = _apply_filters(
-        team_opps,
-        plan_year=plan_year,
-        quarter=quarter,
-        stage_filter=stage_filter,
-        owner_filter=owner_filter,
-        account_filter=account_filter,
-    )
-
-    open_pipe = calculate_open_pipeline(filtered_opps, basis, security_product_names)
-    qual_pipe = calculate_qualified_pipeline(filtered_opps, basis, security_product_names, qualified_stages)
-    won_val = calculate_closed_won(filtered_opps, basis, security_product_names)
-    lost_val = calculate_closed_lost(filtered_opps, basis, security_product_names)
-    weighted_val, calc_prob_cnt, miss_prob_cnt = calculate_weighted_pipeline(filtered_opps, basis, security_product_names)
-    total_open_cnt = calc_prob_cnt + miss_prob_cnt
-    prob_cov = (calc_prob_cnt / total_open_cnt) if total_open_cnt > 0 else 1.0
-
-    sec_pipe = calculate_open_pipeline(filtered_opps, AmountBasis.SECURITY, security_product_names)
-    oem_pipe = Decimal("0.0")
-    for o in filtered_opps:
-        if normalize_stage(o.stage) == StageCategory.OPEN:
-            pt = calculate_product_totals(o, security_product_names, oem_product_names)
-            if pt.get("oem_amount") is not None:
-                oem_pipe += Decimal(str(pt["oem_amount"]))
-
-    win_rate = calculate_win_rate(filtered_opps)
-    avg_val = calculate_average_opportunity_value(filtered_opps, basis, security_product_names)
-    acct_cnt = calculate_account_count(filtered_opps)
-
-    pipe_target, target_source = resolve_pipeline_target(target_config, quarter=quarter)
-    annual_quota = target_config.annual_quota if target_config else None
-
-    coverage = calculate_pipeline_coverage(open_pipe, annual_quota)
-    attainment = calculate_pipeline_attainment(open_pipe, pipe_target)
-    gap = calculate_target_gap(pipe_target, open_pipe)
-
-    credited_sales = target_config.verified_credited_sales if target_config else None
-    if credited_sales is not None:
-        official_attainment = calculate_quota_attainment(credited_sales, annual_quota)
-        attainment_reason = "Verified credited sales available"
-    else:
-        official_attainment = None
-        attainment_reason = "Account Team membership alone is insufficient to establish official credited sales revenue"
-
-    closed_won_proxy = calculate_associated_closed_won_proxy(won_val, annual_quota)
-
-    quarterly_data = calculate_quarterly_metrics(
-        team_opps,
+    return calculate_scope_metrics(
+        entity_id="team_entire",
+        display_name=display_name,
+        scope_opps=filter_entire_team(opportunities, employee_ids),
         target_config=target_config,
         plan_year=plan_year,
+        quarter=quarter,
         basis=basis,
         security_product_names=security_product_names,
         oem_product_names=oem_product_names,
+        stage_filter=stage_filter,
+        owner_filter=owner_filter,
+        account_filter=account_filter,
         qualified_stages=qualified_stages,
-    )
-
-    applied_filters = {
-        "target_year": plan_year,
-        "quarter": quarter,
-        "basis": basis.value,
-        "stage": stage_filter,
-        "owner": owner_filter,
-        "account": account_filter,
-    }
-
-    return EmployeeMetrics(
-        entity_id="team_entire",
-        display_name=display_name,
-        target_year=plan_year,
-        amount_basis=basis,
-        applied_filters=applied_filters,
-        opportunity_count=len(filtered_opps),
-        account_count=acct_cnt,
-        open_pipeline=open_pipe,
-        qualified_pipeline=qual_pipe,
-        closed_won_value=won_val,
-        closed_lost_value=lost_val,
-        weighted_pipeline=weighted_val,
-        weighted_coverage_ratio=round(prob_cov, 2),
-        security_pipeline=sec_pipe,
-        oem_pipeline=float(oem_pipe.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
-        win_rate=win_rate,
-        average_opportunity_value=avg_val,
-        annual_quota=annual_quota,
-        annual_pipeline_target=pipe_target,
-        pipeline_target_source=target_source,
-        pipeline_coverage=coverage,
-        pipeline_target_attainment=attainment,
-        remaining_pipeline_target_gap=gap,
-        verified_credited_sales=credited_sales,
-        official_quota_attainment=official_attainment,
-        official_quota_attainment_reason=attainment_reason,
-        associated_closed_won_proxy=closed_won_proxy,
-        quarterly=quarterly_data,
-        data_quality={"missing_probability_open_count": miss_prob_cnt},
     )
 
 

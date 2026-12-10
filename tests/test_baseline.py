@@ -48,7 +48,8 @@ def test_salesforce_api_removed():
 def test_sample_data_runs_without_exceptions(no_listener):
     at = run_sample(no_listener)
     assert [e.value for e in at.exception] == []
-    assert at.title[0].value == "Sales Opportunities"
+    # Milestone 4 intentionally renamed the page (was "Sales Opportunities").
+    assert at.title[0].value == "Sales Cloud Manager Dashboard"
 
 
 def test_source_options_supported_data_sources_only(no_listener):
@@ -75,4 +76,7 @@ def test_streamlit_config_is_local_only():
 def test_report_is_built_from_sample_data(no_listener):
     at = run_sample(no_listener)
     assert not at.exception
-    assert at.sidebar.number_input[0].label == "Pipe target 4x ($M CAD)"  # rendered after build_report inputs
+    # Milestone 4 intentionally removed the fixed "Pipe target 4x ($M CAD)" sidebar input: targets are now configured
+    # per employee/team. The report export section is the replacement for the original "build report" step.
+    assert not [n for n in at.sidebar.number_input if "4x" in n.label]
+    assert [b.label for b in at.button if b.label == "Prepare report"] == ["Prepare report"]
