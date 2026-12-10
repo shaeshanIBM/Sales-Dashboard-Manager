@@ -141,11 +141,13 @@ def deduplicate_opportunities(
                 close_date=opp.close_date,
                 next_step=opp.next_step,
                 legacy_id=opp.legacy_id,
+                probability=opp.probability,
                 matched_employee_ids=sorted(list(set(opp.matched_employee_ids))),
                 verification_status=opp.verification_status,
                 product_extraction_status=opp.product_extraction_status,
                 products=list(opp.products),
                 conflicts=list(opp.conflicts),
+                is_sample_data=opp.is_sample_data,
                 raw_attributes=dict(opp.raw_attributes),
             )
         else:

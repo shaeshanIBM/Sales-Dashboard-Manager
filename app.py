@@ -1,11 +1,10 @@
-"""Salesforce Opportunities dashboard.
+"""Sales Opportunities dashboard.
 
 Data sources (pick in the sidebar):
   1. Browser extension (local listener on 127.0.0.1:8502)
-  2. CSV/Excel export of the Salesforce opportunities table/report
-  3. Sample data (synthetic, to try the dashboard without any access)
+  2. Sample data (deterministic synthetic dataset for testing)
 
-The Salesforce API option (simple-salesforce, credentials/tokens) was removed in Milestone 1.
+The Salesforce API and CSV/Excel upload options have been removed.
 """
 import json
 import threading
@@ -84,21 +83,33 @@ def normalize(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def sample_data() -> pd.DataFrame:
-    import numpy as np
+def sample_data():
+    from dashboard.sample_data import generate_sample_data
 
-    rng = np.random.default_rng(1)
-    n = 80
-    stages = ["Prospecting", "Qualification", "Proposal", "Negotiation", "Closed Won", "Closed Lost"]
-    return pd.DataFrame({
-        "Opportunity Name": [f"Opportunity {i}" for i in range(n)],
-        "Account Name": rng.choice(["Acme", "Globex", "Initech", "Umbrella", "Hooli"], n),
-        "Stage": rng.choice(stages, n),
-        "Amount": rng.integers(5, 250, n) * 1000,
-        "Close Date": pd.Timestamp("2026-01-01") + pd.to_timedelta(rng.integers(0, 365, n), unit="D"),
-        "Probability (%)": rng.choice([10, 25, 50, 75, 90], n),
-        "Opportunity Owner": rng.choice(["Ana", "Ben", "Chen", "Dina"], n),
-    })
+    dataset = generate_sample_data(seed=42, plan_year=PLAN_YEAR)
+    opp_records = [
+        {
+            "_oppId": o.opportunity_id,
+            "Opportunity Name": o.name,
+            "Account Name": o.account_name,
+            "Stage": o.stage,
+            "Amount": o.cad_amount if o.cad_amount is not None else (o.original_amount if o.original_currency == "CAD" else 0.0),
+            "Close Date": o.close_date,
+            "Probability (%)": o.probability if o.probability is not None else "",
+            "Opportunity Owner": o.owner,
+            "Next Step": o.next_step or "",
+        }
+        for o in dataset.opportunities
+    ]
+    prod_records = [
+        {
+            "_oppId": p.opportunity_id,
+            "Product": p.product_name,
+            "Estimated Total": p.cad_amount if p.cad_amount is not None else p.original_amount,
+        }
+        for p in dataset.products
+    ]
+    return pd.DataFrame(opp_records), pd.DataFrame(prod_records)
 
 
 DATA_FILE = Path(__file__).parent / "data" / "opportunities.json"
@@ -156,26 +167,24 @@ def load_extension_data():
 
 # ---------------- Sidebar: data source ----------------
 st.sidebar.header("Data source")
-source = st.sidebar.radio("Load from", ["Browser extension", "Upload CSV/Excel", "Sample data"])
+source = st.sidebar.radio("Load from", ["Browser extension", "Sample data"])
 
 raw = None
 products = None
-if source == "Upload CSV/Excel":
-    up = st.sidebar.file_uploader("Export of the opportunities table", type=["csv", "xlsx"])
-    if up:
-        raw = pd.read_csv(up) if up.name.lower().endswith(".csv") else pd.read_excel(up)
-elif source == "Browser extension":
+if source == "Browser extension":
     start_receiver()
-    st.sidebar.caption("Click the extension in your browser while on Salesforce, then press Refresh here.")
+    st.sidebar.caption("Click the extension in your browser while on IBM Sales Cloud, then press Refresh here.")
     st.sidebar.button("Refresh")
     if DATA_FILE.exists():
         raw, products = load_extension_data()
     else:
         st.sidebar.info("No data received yet.")
 else:
-    raw = sample_data()
+    raw, products = sample_data()
 
 st.title("Sales Opportunities")
+if source == "Sample data":
+    st.warning("⚠️ **SAMPLE DATA** — Synthetic dataset loaded for development and testing.")
 if raw is None:
     st.info("Choose a data source in the sidebar to get started.")
     st.stop()

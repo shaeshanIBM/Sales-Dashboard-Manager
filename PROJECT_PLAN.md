@@ -45,13 +45,40 @@ Completed work:
   - 34 passing tests across `tests/test_baseline.py`, `tests/test_membership.py`, `tests/test_models.py`, `tests/test_association.py`, and `tests/test_config.py`.
   - Programmatically validated deterministic $1.75M deduplication test case (Emp A: $1.5M, Emp B: $1.25M, Entire Team: $1.75M).
 
-## Milestone 3 – Employee views and Entire Team view (NEXT)
+## Milestone 3 – Synthetic Data and Sales Calculation Engine (COMPLETED)
+
+Completed work:
+
+- **Deterministic Synthetic Data Generator (`dashboard/sample_data.py`)**:
+  - Deterministic generation using a fixed random seed (`seed=42`).
+  - Generates 125 fictional opportunities across 28 fictional accounts, 5 employees, and 206 product lines.
+  - Multi-year generation (2027 plan year across Q1–Q4, plus 2026/2028 and missing close dates).
+  - Complete scenario coverage: Scenario A (single employee), Scenario B (shared memberships), Scenario C (unrelated accounts), Scenario D (unverified error states), Scenario E (duplicate IDs and conflicts), Scenario F (duplicate account names with distinct IDs), Scenario G (multi-currency: CAD, USD converted, EUR unconverted), Scenario H (missing targets), Scenario I (failed/empty product extractions), and Scenario J (empty employee view fixture).
+  - Versioned v2 payload exporter (`to_payload_dict()`) with persistent `SAMPLE DATA` indicators.
+- **Financial Calculation Engine (`dashboard/metrics.py`)**:
+  - Independent, presentation-agnostic calculation architecture.
+  - Opportunity stage normalization with explicit mappings (`Open`, `Closed Won`, `Closed Lost`, `Unknown`) and qualified stage rules.
+  - Currency normalization supporting CAD conversion verification and exclusion of unconverted amounts.
+  - Core financial metrics: open pipeline, qualified pipeline, closed-won opportunity value, closed-lost opportunity value, weighted pipeline with probability tracking, win rate, average opportunity value, unique account count, and target gaps.
+  - Quota attainment and coverage: pipeline coverage multiplier, pipeline target attainment, official quota attainment (requires verified credited sales; returns unavailable when unverified), and associated closed-won proxy.
+  - Independent Security and OEM product calculations supporting overlaps and reconciliation diagnostics without opportunity amount multiplication.
+  - Quarterly and annual performance aggregation and exact reconciliation.
+  - Team comparison engine calculating all 5 individual views and the deduplicated Entire Team view.
+  - Structured data quality reporting (`DataQualityReport`).
+- **Developer Verification Utility (`scripts/verify_metrics.py`)**:
+  - Command-line tool verifying synthetic data generation, hand-calculated deterministic fixtures, team comparison table, quarterly metrics, and data quality diagnostics.
+- **Automated Test Suite**:
+  - 72 passing tests across unit, integration, baseline, and deterministic validation suites.
+  - Independently verified all 7 hand-calculated deterministic fixtures (Fixtures 1–7).
+
+## Milestone 4 – Manager Dashboard Views & Interactive Presentation (NEXT)
 
 - Implement UI toggle buttons for Dhruva Suthar, Christian Couture, Steve Drennan, Serge Mélone, Himanshu Sawhney, and Entire Team in Streamlit sidebar.
-- Connect `filter_by_employee` and `filter_entire_team` to the Streamlit view rendering logic.
-- Implement opportunity deduplication and metric summarization in the interactive HTML report.
+- Connect `filter_by_employee` and `filter_entire_team` to the Streamlit view rendering logic and team comparison table.
+- Implement opportunity deduplication and metric summarization in the interactive HTML report using Milestone 3 calculation semantics.
+- Surface structured data quality diagnostics.
 
-## Milestone 4 – Account Team extraction via the visible browser UI
+## Milestone 5 – Account Team extraction via the visible browser UI
 
 - Update the browser extension to extract Account Team membership from the visible IBM Sales Cloud interface (navigation: Sales → Opportunities → All Opportunities → Account Name → Related List Quick Links → Account Team).
 - Post versioned v2 payload to local receiver on `127.0.0.1:8502`.

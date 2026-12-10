@@ -111,11 +111,13 @@ class Opportunity:
     close_date: Optional[str] = None
     next_step: Optional[str] = None
     legacy_id: Optional[str] = None
+    probability: Optional[float] = None
     matched_employee_ids: List[str] = field(default_factory=list)
     verification_status: MembershipVerificationStatus = MembershipVerificationStatus.UNVERIFIED
     product_extraction_status: str = "pending"  # "extracted", "empty", "pending", "failed"
     products: List[ProductLine] = field(default_factory=list)
     conflicts: List[str] = field(default_factory=list)
+    is_sample_data: bool = False
     raw_attributes: Dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -124,7 +126,11 @@ class Opportunity:
         if isinstance(self.verification_status, str):
             self.verification_status = MembershipVerificationStatus(self.verification_status)
         if self.cad_amount is None:
-            self.cad_amount = float(self.original_amount) if self.original_amount is not None else 0.0
+            if self.original_currency.upper() == "CAD":
+                self.cad_amount = float(self.original_amount) if self.original_amount is not None else 0.0
+            else:
+                # Non-CAD opportunities without an explicit cad_amount remain None (unconverted)
+                self.cad_amount = None
 
 
 @dataclass
@@ -151,6 +157,7 @@ class TargetConfig:
         default_factory=lambda: {"Q1": None, "Q2": None, "Q3": None, "Q4": None}
     )
     pipeline_coverage_multiplier: Optional[float] = 4.0
+    verified_credited_sales: Optional[float] = None
 
     def __post_init__(self) -> None:
         if not self.entity_id or not isinstance(self.entity_id, str):
@@ -163,6 +170,7 @@ class TargetConfig:
             ("annual_quota", self.annual_quota),
             ("annual_pipeline_target", self.annual_pipeline_target),
             ("pipeline_coverage_multiplier", self.pipeline_coverage_multiplier),
+            ("verified_credited_sales", self.verified_credited_sales),
         ]:
             if val is not None:
                 if not isinstance(val, (int, float)):

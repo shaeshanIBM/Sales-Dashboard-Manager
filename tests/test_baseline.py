@@ -38,9 +38,11 @@ def test_app_compiles():
 
 def test_salesforce_api_removed():
     src = Path(APP).read_text()
-    for token in ("simple_salesforce", "load_salesforce", "SOQL", "os.getenv", "SF_ACCESS_TOKEN"):
+    for token in ("simple_salesforce", "load_salesforce", "SOQL", "os.getenv", "SF_ACCESS_TOKEN", "file_uploader", "read_excel"):
         assert token not in src
-    assert "simple-salesforce" not in (ROOT / "requirements.txt").read_text()
+    reqs = (ROOT / "requirements.txt").read_text()
+    assert "simple-salesforce" not in reqs
+    assert "openpyxl" not in reqs
 
 
 def test_sample_data_runs_without_exceptions(no_listener):
@@ -49,9 +51,17 @@ def test_sample_data_runs_without_exceptions(no_listener):
     assert at.title[0].value == "Sales Opportunities"
 
 
-def test_source_options_exclude_salesforce_api(no_listener):
+def test_source_options_supported_data_sources_only(no_listener):
     at = run_sample(no_listener)
-    assert list(at.sidebar.radio[0].options) == ["Browser extension", "Upload CSV/Excel", "Sample data"]
+    assert list(at.sidebar.radio[0].options) == ["Browser extension", "Sample data"]
+
+
+def test_sample_data_uses_milestone3_generator(no_listener):
+    at = run_sample(no_listener)
+    assert not at.exception
+    # Verify SAMPLE DATA warning is rendered
+    warnings = [w.value for w in at.warning]
+    assert any("SAMPLE DATA" in w for w in warnings)
 
 
 def test_streamlit_config_is_local_only():

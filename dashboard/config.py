@@ -305,6 +305,14 @@ def parse_payload(
             status = opp_data.get("verification_status", MembershipVerificationStatus.UNVERIFIED)
             matched_emp_ids = opp_data.get("matched_employee_ids", [])
 
+        prob_raw = opp_data.get("probability") or opp_data.get("Probability (%)") or opp_data.get("Probability")
+        prob_val: Optional[float] = None
+        if prob_raw is not None:
+            try:
+                prob_val = float(str(prob_raw).replace("%", "").strip())
+            except (ValueError, TypeError):
+                prob_val = None
+
         opp_obj = Opportunity(
             opportunity_id=str(oid),
             name=str(oname),
@@ -314,14 +322,16 @@ def parse_payload(
             stage=str(stage),
             original_amount=amt,
             original_currency=opp_data.get("original_currency", "CAD"),
-            cad_amount=opp_data.get("cad_amount", amt),
+            cad_amount=opp_data.get("cad_amount"),
             close_date=opp_data.get("close_date") or opp_data.get("Close Date") or opp_data.get("CloseDate"),
             next_step=opp_data.get("next_step") or opp_data.get("Next Step"),
             legacy_id=opp_data.get("legacy_id") or opp_data.get("Opportunity Legacy Id"),
+            probability=prob_val,
             matched_employee_ids=matched_emp_ids,
             verification_status=status,
             product_extraction_status=opp_data.get("product_extraction_status", "pending"),
             products=products_by_opp.get(str(oid), []),
+            is_sample_data=bool(opp_data.get("is_sample_data", False)),
             raw_attributes=opp_data,
         )
         opportunities.append(opp_obj)

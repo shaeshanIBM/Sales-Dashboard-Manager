@@ -17,9 +17,13 @@ sales_dashboard_manager/
 │   ├── models.py               # Core data models & verification status enums
 │   ├── membership.py           # Accent/case/whitespace name normalization & matcher
 │   ├── association.py          # Opportunity association, deduplication & filtering
-│   └── config.py               # Configuration loaders & v1/v2 payload parser
-├── extension/                  # Chrome/Edge extension (Milestone 4)
-└── tests/                      # Automated test suite
+│   ├── config.py               # Configuration loaders & v1/v2 payload parser
+│   ├── metrics.py              # Financial calculation engine & data quality diagnostics
+│   └── sample_data.py          # Deterministic synthetic data generator (Scenarios A-J)
+├── scripts/
+│   └── verify_metrics.py       # Developer calculation verification CLI utility
+├── extension/                  # Chrome/Edge extension (Milestone 5)
+└── tests/                      # Automated test suite (72 tests)
 ```
 
 ## Key Modules and Concepts
@@ -54,9 +58,33 @@ Results:
 - **Employee B**: 2 opportunities = $1.25M CAD
 - **Entire Team**: 3 unique opportunities = $1.75M CAD (deduplicated)
 
+### 5. Calculation Engine & Financial Formulas (`dashboard/metrics.py`)
+- **Stage Normalization**: Explicit mappings for `Open`, `Closed Won`, `Closed Lost`, and `Unknown`. Unknown stages remain `Unknown` and are never assumed Open.
+- **Qualified Pipeline**: Open opportunities meeting explicit stage criteria (`Qualify`, `Qualification`, `Proposal`, `Negotiation`). `Prospecting` is Open but not Qualified.
+- **Weighted Pipeline**: `Sum(Opportunity CAD Amount * Normalized Probability)` for open opportunities with valid probabilities. Missing probabilities are tracked without inventing values.
+- **Win Rate**: `Closed Won Count / (Closed Won Count + Closed Lost Count) * 100`. Returns `None` if no closed deals.
+- **Pipeline Target Attainment (%)**: `Associated Open Pipeline / Pipeline Target * 100`. Not capped at 100%.
+- **Pipeline Coverage (x)**: `Associated Open Pipeline / Annual Sales Quota`.
+- **Official Quota Attainment (%)**: `Verified Credited Sales / Sales Quota * 100`. Returns `None` (unavailable) when credited sales is unverified, because Account Team membership alone does not establish official sales credit.
+- **Associated Closed-Won Proxy (%)**: `Associated Closed-Won Value / Sales Quota * 100` (clearly identified as an associated-sales proxy).
+- **Security & OEM Calculations**: Product classifications are independent and may overlap. Product line amounts are extracted and joined by stable IDs without duplicating opportunity amounts.
+- **Quarterly & Annual Performance**: Opportunities are assigned to quarters (Q1-Q4) by close date; quarterly and annual totals reconcile exactly.
+
+### 6. Synthetic Data Generator (`dashboard/sample_data.py`)
+- **Seed Determinism**: Fixed seed (`seed=42`) generates identical records and financial results.
+- **Scale**: 125 fictional opportunities, 28 accounts, 5 employees, 206 product lines.
+- **Scenarios A–J**: Covers single employee associations, shared memberships, unrelated accounts, unverified access error states, duplicate and conflicting IDs, duplicate account names, multi-currency (CAD, USD converted, EUR unconverted), missing targets, incomplete product extractions, and empty employee views.
+- **Sample Isolation**: Persistent `SAMPLE DATA` banner and metadata tags prevent synthetic data from mixing with production data.
+
 ## Testing and Verification
 
-Run the full automated test suite:
+Run the developer verification CLI utility:
+
+```bash
+python3 scripts/verify_metrics.py
+```
+
+Run the full automated test suite (72 tests):
 
 ```bash
 .venv/bin/python -m pytest -v
