@@ -1,0 +1,40 @@
+{
+  "schema_version": "1.0",
+  "manager": {
+    "employee_id": "emp_fictional_manager",
+    "display_name": "Alex Chen",
+    "role": "manager",
+    "aliases": ["Alexander Chen", "A. Chen"],
+    "salesforce_user_id": null
+  },
+  "direct_reports": [
+    {
+      "employee_id": "emp_fictional_rep_1",
+      "display_name": "Jordan Taylor",
+      "role": "direct_report",
+      "aliases": ["J. Taylor"],
+      "salesforce_user_id": null
+    },
+    {
+      "employee_id": "emp_fictional_rep_2",
+      "display_name": "Morgan Lee",
+      "role": "direct_report",
+      "aliases": ["M. Lee"],
+      "salesforce_user_id": null
+    },
+    {
+      "employee_id": "emp_fictional_rep_3",
+      "display_name": "Casey Smith",
+      "role": "direct_report",
+      "aliases": ["C. Smith"],
+      "salesforce_user_id": null
+    },
+    {
+      "employee_id": "emp_fictional_rep_4",
+      "display_name": "Sam Patel",
+      "role": "direct_report",
+      "aliases": ["S. Patel"],
+      "salesforce_user_id": null
+    }
+  ]
+}
