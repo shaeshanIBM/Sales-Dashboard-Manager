@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<!-- FICTIONAL fixture: Lightning-style data-label cells, original amount + explicit "Amount (converted)" column, multiple currencies. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="https://fictional-org.lightning.force.com/">
+<title>Opportunities | Fictional Org</title>
+</head>
+<body>
+<main>
+  <h1>All Opportunities</h1>
+  <p role="status">5 items</p>
+  <table role="grid" aria-label="All Opportunities">
+    <thead>
+      <tr>
+        <th aria-label="Opportunity Name">Opportunity Name</th>
+        <th aria-label="Account Name">Account Name</th>
+        <th aria-label="Amount">Amount</th>
+        <th aria-label="Amount (converted)">Amount (converted)</th>
+        <th aria-label="Stage">Stage</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th data-label="Opportunity Name" scope="row"><a href="/lightning/r/Opportunity/006FICT00000021/view">Plain CAD Deal</a></th>
+        <td data-label="Account Name"><a href="/lightning/r/Account/001FICT00000021/view">Maple Fictional Ltd</a></td>
+        <td data-label="Amount">CAD 100,000.00</td><td data-label="Amount (converted)"></td><td data-label="Stage">Proposal</td>
+      </tr>
+      <tr>
+        <th data-label="Opportunity Name" scope="row"><a href="/lightning/r/Opportunity/006FICT00000022/view">USD Deal With Explicit CAD</a></th>
+        <td data-label="Account Name"><a href="/lightning/r/Account/001FICT00000022/view">Prairie Sample Inc</a></td>
+        <td data-label="Amount">USD 90,000.00</td><td data-label="Amount (converted)">CAD 121,500.00</td><td data-label="Stage">Qualify</td>
+      </tr>
+      <tr>
+        <th data-label="Opportunity Name" scope="row"><a href="/lightning/r/Opportunity/006FICT00000023/view">EUR Deal Without Conversion</a></th>
+        <td data-label="Account Name"><a href="/lightning/r/Account/001FICT00000023/view">Nordic Demo AB</a></td>
+        <td data-label="Amount">EUR 50,000.00</td><td data-label="Amount (converted)"></td><td data-label="Stage">Negotiation</td>
+      </tr>
+      <tr>
+        <th data-label="Opportunity Name" scope="row"><a href="/lightning/r/Opportunity/006FICT00000024/view">Bare Dollar Sign Deal</a></th>
+        <td data-label="Account Name"><a href="/lightning/r/Account/001FICT00000024/view">Unknown Currency Co</a></td>
+        <td data-label="Amount">$50,000.00</td><td data-label="Amount (converted)"></td><td data-label="Stage">Qualify</td>
+      </tr>
+      <tr>
+        <th data-label="Opportunity Name" scope="row"><a href="/lightning/r/Opportunity/006FICT00000025/view">GBP Deal Converted To USD</a></th>
+        <td data-label="Account Name"><a href="/lightning/r/Account/001FICT00000025/view">Thames Sample plc</a></td>
+        <td data-label="Amount">GBP 40,000.00</td><td data-label="Amount (converted)">USD 50,000.00</td><td data-label="Stage">Proposal</td>
+      </tr>
+    </tbody>
+  </table>
+</main>
+</body>
+</html>

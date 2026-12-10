@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<!-- FICTIONAL fixture: virtual scrolling. 60 records, but only a 12-row window is in the DOM at any time (spacer rows fill the rest).
+     Jumping straight to the bottom would miss the middle rows. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="https://fictional-org.lightning.force.com/">
+<title>Opportunities | Fictional Org</title>
+<style>
+  #sc { height: 200px; overflow-y: auto; width: 700px; border: 1px solid #999; }
+  table { border-collapse: collapse; width: 100%; }
+  tr.r { height: 30px; }
+  td, th { padding: 0 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>All Opportunities</h1>
+  <p role="status">60 items</p>
+  <div id="sc">
+    <table role="grid" aria-label="All Opportunities">
+      <thead><tr><th>Opportunity Name</th><th>Account Name</th><th>Stage</th></tr></thead>
+      <tbody id="b"></tbody>
+    </table>
+  </div>
+</main>
+<script>
+  var TOTAL = 60, H = 30, WINDOW = 12;
+  function pad(i) { return String(300 + i).padStart(8, "0"); }
+  function render() {
+    var sc = document.getElementById("sc");
+    var first = Math.max(0, Math.floor(sc.scrollTop / H) - 2);
+    var last = Math.min(TOTAL, first + WINDOW);
+    var h = '<tr><td colspan="3" style="height:' + (first * H) + 'px;padding:0"></td></tr>';
+    for (var i = first; i < last; i++) {
+      var k = pad(i);
+      h += '<tr class="r"><th><a href="/lightning/r/Opportunity/006FICT' + k + '/view">Virtual Opp ' + k + '</a></th>' +
+           '<td><a href="/lightning/r/Account/001FICT' + k + '/view">Virtual Account ' + k + '</a></td><td>Qualify</td></tr>';
+    }
+    h += '<tr><td colspan="3" style="height:' + ((TOTAL - last) * H) + 'px;padding:0"></td></tr>';
+    document.getElementById("b").innerHTML = h;
+  }
+  document.getElementById("sc").addEventListener("scroll", render);
+  render();
+</script>
+</body>
+</html>

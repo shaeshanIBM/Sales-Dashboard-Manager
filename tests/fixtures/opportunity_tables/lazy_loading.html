@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<!-- FICTIONAL fixture: lazy loading. 25 rows are rendered first; reaching the bottom of the scroll area shows a spinner and
+     loads 25 more after a delay. The status label reads "25+ items" until the whole list (80) is loaded, then "80 items". -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="https://fictional-org.lightning.force.com/">
+<title>Opportunities | Fictional Org</title>
+<style>
+  #sc { height: 200px; overflow-y: auto; width: 700px; border: 1px solid #999; }
+  table { border-collapse: collapse; width: 100%; }
+  tr.r { height: 30px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>All Opportunities</h1>
+  <p id="count" role="status">25+ items</p>
+  <div id="sc">
+    <table role="grid" aria-label="All Opportunities">
+      <thead><tr><th>Opportunity Name</th><th>Account Name</th><th>Stage</th></tr></thead>
+      <tbody id="b"></tbody>
+    </table>
+    <div id="spin" class="slds-spinner_container" style="display:none">Loading...</div>
+  </div>
+</main>
+<script>
+  var TOTAL = 80, CHUNK = 25, loaded = 0, busy = false;
+  function addRows(n) {
+    var h = "";
+    for (var i = loaded; i < Math.min(TOTAL, loaded + n); i++) {
+      var k = String(500 + i).padStart(8, "0");
+      h += '<tr class="r"><th><a href="/lightning/r/Opportunity/006FICT' + k + '/view">Lazy Opp ' + k + '</a></th>' +
+           '<td><a href="/lightning/r/Account/001FICT' + k + '/view">Lazy Account ' + k + '</a></td><td>Qualify</td></tr>';
+    }
+    document.getElementById("b").insertAdjacentHTML("beforeend", h);
+    loaded = Math.min(TOTAL, loaded + n);
+    document.getElementById("count").textContent = loaded >= TOTAL ? TOTAL + " items" : loaded + "+ items";
+  }
+  addRows(CHUNK);
+  var sc = document.getElementById("sc");
+  sc.addEventListener("scroll", function () {
+    if (busy || loaded >= TOTAL) return;
+    if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 5) {
+      busy = true;
+      document.getElementById("spin").style.display = "block";
+      setTimeout(function () {
+        addRows(CHUNK);
+        document.getElementById("spin").style.display = "none";
+        busy = false;
+      }, 400);
+    }
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<!-- FICTIONAL fixture: only the visible "All Opportunities" table (3 rows) is correct. Larger decoys exist:
+     display:none, aria-hidden, visibility:hidden, off-screen, a visible "Recently Viewed" list and a visible non-opportunity table. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="https://fictional-org.lightning.force.com/">
+<title>Opportunities | Fictional Org</title>
+<style>table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:2px}</style>
+<script>
+  function fill(id, n, start) {
+    var h = "";
+    for (var i = 0; i < n; i++) {
+      var k = String(start + i).padStart(8, "0");
+      h += '<tr><th><a href="/lightning/r/Opportunity/006FICT' + k + '/view">Decoy Opp ' + k + '</a></th>' +
+           '<td><a href="/lightning/r/Account/001FICT' + k + '/view">Decoy Account ' + k + '</a></td><td>Qualify</td></tr>';
+    }
+    document.getElementById(id).innerHTML = h;
+  }
+</script>
+</head>
+<body>
+<div style="display:none"><h1>All Opportunities</h1>
+  <table aria-label="All Opportunities"><thead><tr><th>Opportunity Name</th><th>Account Name</th><th>Stage</th></tr></thead><tbody id="b1"></tbody></table></div>
+<div aria-hidden="true"><h1>All Opportunities</h1>
+  <table aria-label="All Opportunities"><thead><tr><th>Opportunity Name</th><th>Account Name</th><th>Stage</th></tr></thead><tbody id="b2"></tbody></table></div>
+<div style="visibility:hidden;height:0;overflow:hidden">
+  <table aria-label="All Opportunities"><thead><tr><th>Opportunity Name</th><th>Account Name</th><th>Stage</th></tr></thead><tbody id="b3"></tbody></table></div>
+<div style="position:absolute;left:-9999px;top:0;width:400px">
+  <table aria-label="All Opportunities"><thead><tr><th>Opportunity Name</th><th>Account Name</th><th>Stage</th></tr></thead><tbody id="b4"></tbody></table></div>
+
+<section aria-label="Recently Viewed">
+  <h2>Recently Viewed</h2>
+  <table aria-label="Recently Viewed"><thead><tr><th>Opportunity Name</th><th>Account Name</th><th>Stage</th></tr></thead><tbody id="b5"></tbody></table>
+</section>
+<section aria-label="My Open Tasks">
+  <h2>My Open Tasks</h2>
+  <table aria-label="My Open Tasks"><thead><tr><th>Subject</th><th>Due Date</th></tr></thead>
+    <tbody><tr><td>Call back</td><td>1/5/2027</td></tr><tr><td>Send deck</td><td>1/6/2027</td></tr></tbody></table>
+</section>
+
+<main>
+  <h1>All Opportunities</h1>
+  <p role="status">3 items</p>
+  <table role="grid" aria-label="All Opportunities">
+    <thead><tr><th aria-label="Opportunity Name">Opportunity Name</th><th aria-label="Account Name">Account Name</th><th aria-label="Stage">Stage</th></tr></thead>
+    <tbody>
+      <tr><th><a href="/lightning/r/Opportunity/006FICT00000041/view">Visible Deal A</a></th><td><a href="/lightning/r/Account/001FICT00000041/view">Visible Account A</a></td><td>Qualify</td></tr>
+      <tr><th><a href="/lightning/r/Opportunity/006FICT00000042/view">Visible Deal B</a></th><td><a href="/lightning/r/Account/001FICT00000042/view">Visible Account B</a></td><td>Proposal</td></tr>
+      <tr><th><a href="/lightning/r/Opportunity/006FICT00000043/view">Visible Deal C</a></th><td><a href="/lightning/r/Account/001FICT00000042/view">Visible Account B</a></td><td>Negotiation</td></tr>
+    </tbody>
+  </table>
+</main>
+<script>fill("b1", 40, 90000000); fill("b2", 30, 91000000); fill("b3", 20, 92000000); fill("b4", 10, 93000000); fill("b5", 12, 94000000);</script>
+</body>
+</html>

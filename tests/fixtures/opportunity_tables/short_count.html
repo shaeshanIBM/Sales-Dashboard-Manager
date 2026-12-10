@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<!-- FICTIONAL fixture: the list claims "12 items" but only 9 rows are rendered. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="https://fictional-org.lightning.force.com/">
+<title>Opportunities | Fictional Org</title>
+<script>
+  function rows(n, start) {
+    var h = "";
+    for (var i = 0; i < n; i++) {
+      var k = String(start + i).padStart(8, "0");
+      h += '<tr><th><a href="/lightning/r/Opportunity/006FICT' + k + '/view">Short Opp ' + k + '</a></th>' +
+           '<td><a href="/lightning/r/Account/001FICT' + k + '/view">Short Account ' + k + '</a></td><td>Qualify</td></tr>';
+    }
+    return h;
+  }
+</script>
+</head>
+<body>
+<main>
+  <h1>All Opportunities</h1>
+  <p role="status">12 items</p>
+  <table role="grid" aria-label="All Opportunities">
+    <thead><tr><th>Opportunity Name</th><th>Account Name</th><th>Stage</th></tr></thead>
+    <tbody id="b"></tbody>
+  </table>
+</main>
+<script>document.getElementById("b").innerHTML = rows(9, 200);</script>
+</body>
+</html>

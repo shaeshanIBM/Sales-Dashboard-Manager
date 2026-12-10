@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<!-- FICTIONAL fixture: delayed rendering. A spinner shows first; the table shell appears after ~1 s; the rows and the
+     "4 items" label appear after ~1.8 s together with the end of the spinner. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="https://fictional-org.lightning.force.com/">
+<title>Opportunities | Fictional Org</title>
+</head>
+<body>
+<main id="m">
+  <div id="spin" class="slds-spinner_container">Loading...</div>
+</main>
+<script>
+  setTimeout(function () {
+    document.getElementById("m").insertAdjacentHTML("beforeend",
+      '<h1>All Opportunities</h1><p id="count" role="status"></p>' +
+      '<table role="grid" aria-label="All Opportunities"><thead><tr><th>Opportunity Name</th><th>Account Name</th><th>Stage</th></tr></thead><tbody id="b"></tbody></table>');
+  }, 1000);
+  setTimeout(function () {
+    var h = "";
+    for (var i = 0; i < 4; i++) {
+      var k = String(1100 + i).padStart(8, "0");
+      h += '<tr><th><a href="/lightning/r/Opportunity/006FICT' + k + '/view">Delayed Opp ' + k + '</a></th>' +
+           '<td><a href="/lightning/r/Account/001FICT' + k + '/view">Delayed Account ' + k + '</a></td><td>Qualify</td></tr>';
+    }
+    document.getElementById("b").innerHTML = h;
+    document.getElementById("count").textContent = "4 items";
+    document.getElementById("spin").style.display = "none";
+  }, 1800);
+</script>
+</body>
+</html>

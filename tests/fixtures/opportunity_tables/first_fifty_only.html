@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<!-- FICTIONAL fixture: the initial 50 rows are visible and the list says "50+ items". No further rows ever load here.
+     The first 50 rows must never be treated as the complete list. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="https://fictional-org.lightning.force.com/">
+<title>Opportunities | Fictional Org</title>
+<style>#sc { height: 240px; overflow-y: auto; width: 700px; } tr.r { height: 24px; }</style>
+</head>
+<body>
+<main>
+  <h1>All Opportunities</h1>
+  <p role="status">50+ items • Sorted by Close Date</p>
+  <div id="sc">
+    <table role="grid" aria-label="All Opportunities">
+      <thead><tr><th>Opportunity Name</th><th>Account Name</th><th>Stage</th></tr></thead>
+      <tbody id="b"></tbody>
+    </table>
+  </div>
+</main>
+<script>
+  var h = "";
+  for (var i = 0; i < 50; i++) {
+    var k = String(700 + i).padStart(8, "0");
+    h += '<tr class="r"><th><a href="/lightning/r/Opportunity/006FICT' + k + '/view">First50 Opp ' + k + '</a></th>' +
+         '<td><a href="/lightning/r/Account/001FICT' + k + '/view">First50 Account ' + k + '</a></td><td>Qualify</td></tr>';
+  }
+  document.getElementById("b").innerHTML = h;
+</script>
+</body>
+</html>

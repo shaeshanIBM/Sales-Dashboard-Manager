@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<!-- FICTIONAL fixture: Salesforce-style All Opportunities list. No real records. Origin below is fictional. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="https://fictional-org.lightning.force.com/">
+<title>Opportunities | Fictional Org</title>
+<style>table{border-collapse:collapse;width:900px}td,th{border:1px solid #ccc;padding:4px;text-align:left}</style>
+</head>
+<body>
+<!-- Previously visited Lightning list kept in the DOM but hidden: must be ignored. -->
+<div class="hidden-previous" style="display:none">
+  <h1>Recently Viewed</h1>
+  <table role="grid" aria-label="Recently Viewed">
+    <thead><tr><th aria-label="Select all"></th><th aria-label="Opportunity Name">Opportunity Name</th><th aria-label="Account Name">Account Name</th><th aria-label="Stage">Stage</th></tr></thead>
+    <tbody>
+      <tr><td></td><th scope="row"><a href="/lightning/r/Opportunity/006FICT00009001/view">Hidden Deal One</a></th><td><a href="/lightning/r/Account/001FICT00009001/view">Hidden Account</a></td><td>Qualify</td></tr>
+      <tr><td></td><th scope="row"><a href="/lightning/r/Opportunity/006FICT00009002/view">Hidden Deal Two</a></th><td><a href="/lightning/r/Account/001FICT00009001/view">Hidden Account</a></td><td>Qualify</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<main>
+  <div class="slds-page-header"><h1 class="slds-page-header__title">All Opportunities</h1></div>
+  <div class="slds-text-body_small" role="status">6 items • Sorted by Close Date</div>
+  <table role="grid" aria-label="All Opportunities">
+    <thead>
+      <tr>
+        <th aria-label="Select all"></th>
+        <th aria-label="Opportunity Name"><a class="slds-th__action" role="button"><span class="slds-assistive-text">Sort by: </span><span class="slds-truncate" title="Opportunity Name">Opportunity Name</span></a></th>
+        <th aria-label="Account Name">Account Name</th>
+        <th aria-label="Opportunity Legacy Id">Opportunity Legacy Id</th>
+        <th aria-label="Stage">Stage</th>
+        <th aria-label="Amount">Amount</th>
+        <th aria-label="Close Date">Close Date</th>
+        <th aria-label="Opportunity Owner">Opportunity Owner</th>
+        <th aria-label="Next Step">Next Step</th>
+        <th aria-label="Probability (%)">Probability (%)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><input type="checkbox" aria-label="Select item 1"></td>
+        <th scope="row"><a href="/lightning/r/Opportunity/006FICT00000001/view" title="Northwind Cloud Renewal" data-recordid="006FICT00000001">Northwind Cloud Renewal</a></th>
+        <td><a href="/lightning/r/Account/001FICT00000001/view" title="Northwind Demo Ltd">Northwind Demo Ltd</a></td>
+        <td>006FICT00000001</td><td>Proposal</td><td>CAD 250,000.00</td><td>3/31/2027</td>
+        <td><a href="/lightning/r/User/005FICT00000001/view">Avery Fictional</a></td><td>Send quote</td><td>60%</td>
+      </tr>
+      <tr>
+        <td><input type="checkbox" aria-label="Select item 2"></td>
+        <th scope="row"><a href="/lightning/r/Opportunity/006FICT00000002/view" title="Northwind Security Expansion">Northwind Security Expansion</a></th>
+        <td><a href="/lightning/r/Account/001FICT00000001/view" title="Northwind Demo Ltd">Northwind Demo Ltd</a></td>
+        <td>LEG-0002</td><td>Qualify</td><td>CAD 80,000.00</td><td>Jun 15, 2027</td>
+        <td><a href="/lightning/r/User/005FICT00000002/view">Blake Sample</a></td><td></td><td>20%</td>
+      </tr>
+      <tr>
+        <td><input type="checkbox" aria-label="Select item 3"></td>
+        <th scope="row"><a href="/lightning/r/Opportunity/006FICT00000003/view" title="Acme Platform Deal">Acme Platform Deal</a></th>
+        <td><a href="/lightning/r/Account/001FICT00000002/view" title="Acme Sample Corp">Acme Sample Corp</a></td>
+        <td>006FICT000000AA</td><td>Negotiation</td><td>CAD 1,200,000.00</td><td>2027-09-30</td>
+        <td><a href="/lightning/r/User/005FICT00000001/view">Avery Fictional</a></td><td>Legal review</td><td>75%</td>
+      </tr>
+      <tr>
+        <td><input type="checkbox" aria-label="Select item 4"></td>
+        <th scope="row"><a href="/lightning/r/Opportunity/006FICT00000004/view" title="Acme Analytics Pilot">Acme Analytics Pilot</a></th>
+        <!-- Same display name as the previous row's account but a DIFFERENT account record -->
+        <td><a href="/lightning/r/Account/001FICT00000003/view" title="Acme Sample Corp">Acme Sample Corp</a></td>
+        <td></td><td>Prospecting</td><td>CAD 45,000.00</td><td>12/15/2027</td>
+        <td><a href="/lightning/r/User/005FICT00000003/view">Casey Placeholder</a></td><td>Intro call</td><td>10%</td>
+      </tr>
+      <tr>
+        <td><input type="checkbox" aria-label="Select item 5"></td>
+        <!-- 18-character record ids are accepted and compared with their 15-character form -->
+        <th scope="row"><a href="/lightning/r/Opportunity/006FICT00000005YDA/view" title="Contoso Data Services">Contoso Data Services</a></th>
+        <td><a href="/lightning/r/Account/001FICT00000004YDA/view" title="Contoso Example Inc">Contoso Example Inc</a></td>
+        <td></td><td>Closed Won</td><td>CAD 310,500.00</td><td>1/20/2027</td>
+        <td><a href="/lightning/r/User/005FICT00000002/view">Blake Sample</a></td><td></td><td>100%</td>
+      </tr>
+      <tr>
+        <td><input type="checkbox" aria-label="Select item 6"></td>
+        <th scope="row"><a href="/lightning/r/Opportunity/006FICT00000006/view" title="Globex Edge Rollout">Globex Edge Rollout</a></th>
+        <td><a href="/lightning/r/Account/001FICT00000005/view" title="Globex Placeholder Co">Globex Placeholder Co</a></td>
+        <td></td><td>Closed Lost</td><td>CAD 0.00</td><td>2/10/2027</td>
+        <td><a href="/lightning/r/User/005FICT00000003/view">Casey Placeholder</a></td><td></td><td>0%</td>
+      </tr>
+      <!-- Duplicate row (same record as item 3, e.g. re-rendered by the list) -->
+      <tr>
+        <td><input type="checkbox" aria-label="Select item 7"></td>
+        <th scope="row"><a href="/lightning/r/Opportunity/006FICT00000003/view" title="Acme Platform Deal">Acme Platform Deal</a></th>
+        <td><a href="/lightning/r/Account/001FICT00000002/view" title="Acme Sample Corp">Acme Sample Corp</a></td>
+        <td>006FICT000000AA</td><td>Negotiation</td><td>CAD 1,200,000.00</td><td>2027-09-30</td>
+        <td><a href="/lightning/r/User/005FICT00000001/view">Avery Fictional</a></td><td>Legal review</td><td>75%</td>
+      </tr>
+    </tbody>
+  </table>
+</main>
+</body>
+</html>

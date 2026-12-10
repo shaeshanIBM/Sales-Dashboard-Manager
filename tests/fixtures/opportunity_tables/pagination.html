@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<!-- FICTIONAL fixture: simulated pagination (3 pages x 4 rows) with delayed rendering after each click. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="https://fictional-org.lightning.force.com/">
+<title>Opportunities | Fictional Org</title>
+</head>
+<body>
+<main>
+  <h1>All Opportunities</h1>
+  <table role="grid" aria-label="All Opportunities">
+    <thead><tr><th>Opportunity Name</th><th>Account Name</th><th>Stage</th></tr></thead>
+    <tbody id="b"></tbody>
+  </table>
+  <div class="pager">
+    <button type="button" id="prev" aria-label="Previous Page" disabled>Previous</button>
+    <span id="info">Page 1 of 3</span>
+    <button type="button" id="next" aria-label="Next Page">Next</button>
+  </div>
+  <div id="spin" class="slds-spinner_container" style="display:none">Loading...</div>
+</main>
+<script>
+  var PAGES = 3, PER = 4, page = 1;
+  function show() {
+    var h = "";
+    for (var i = 0; i < PER; i++) {
+      var k = String(900 + (page - 1) * PER + i).padStart(8, "0");
+      h += '<tr><th><a href="/lightning/r/Opportunity/006FICT' + k + '/view">Paged Opp ' + k + '</a></th>' +
+           '<td><a href="/lightning/r/Account/001FICT' + k + '/view">Paged Account ' + k + '</a></td><td>Qualify</td></tr>';
+    }
+    document.getElementById("b").innerHTML = h;
+    document.getElementById("info").textContent = "Page " + page + " of " + PAGES;
+    document.getElementById("next").disabled = page >= PAGES;
+    document.getElementById("prev").disabled = page <= 1;
+  }
+  show();
+  document.getElementById("next").addEventListener("click", function () {
+    if (page >= PAGES) return;
+    document.getElementById("b").innerHTML = "";
+    document.getElementById("spin").style.display = "block";
+    setTimeout(function () {
+      page++;
+      show();
+      document.getElementById("spin").style.display = "none";
+    }, 400);
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<!-- FICTIONAL fixture: links that must be rejected (never recorded, never navigated). Only the first row is valid. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="https://fictional-org.lightning.force.com/">
+<title>Opportunities | Fictional Org</title>
+</head>
+<body>
+<main>
+  <h1>All Opportunities</h1>
+  <p role="status">7 items</p>
+  <table role="grid" aria-label="All Opportunities">
+    <thead>
+      <tr><th aria-label="Opportunity Name">Opportunity Name</th><th aria-label="Account Name">Account Name</th><th aria-label="Stage">Stage</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th><a href="/lightning/r/Opportunity/006FICT00000031/view">Valid Row</a></th>
+        <td><a href="/lightning/r/Account/001FICT00000031/view">Valid Account</a></td><td>Qualify</td>
+      </tr>
+      <tr>
+        <th><a href="https://other-org.lightning.force.com/lightning/r/Opportunity/006FICT00000032/view">Other Org Host</a></th>
+        <td><a href="/lightning/r/Account/001FICT00000032/view">Account B</a></td><td>Qualify</td>
+      </tr>
+      <tr>
+        <th><a href="https://evil.example.com/lightning/r/Opportunity/006FICT00000033/view">Unrelated Host</a></th>
+        <td><a href="https://evil.example.com/lightning/r/Account/001FICT00000033/view">Account C</a></td><td>Qualify</td>
+      </tr>
+      <tr>
+        <th><a href="http://fictional-org.lightning.force.com/lightning/r/Opportunity/006FICT00000034/view">Insecure Scheme</a></th>
+        <td><a href="/lightning/r/Account/001FICT00000034/view">Account D</a></td><td>Qualify</td>
+      </tr>
+      <tr>
+        <th><a href="/lightning/r/Account/001FICT00000035/view">Account Link In Opportunity Column</a></th>
+        <td><a href="/lightning/r/Opportunity/006FICT00000035/view">Opportunity Link In Account Column</a></td><td>Qualify</td>
+      </tr>
+      <tr>
+        <th><a href="/lightning/o/Opportunity/list?filterName=Recent">List Page Not A Record</a></th>
+        <td><a href="javascript:void(0)">Script Link</a></td><td>Qualify</td>
+      </tr>
+      <tr>
+        <!-- two different opportunities in one cell: ambiguous -->
+        <th><a href="/lightning/r/Opportunity/006FICT00000037/view">First</a> <a href="/lightning/r/Opportunity/006FICT00000038/view">Second</a></th>
+        <!-- data-recordid disagrees with the href -->
+        <td><a href="/lightning/r/Account/001FICT00000037/view" data-recordid="001FICT00000099">Account G</a></td><td>Qualify</td>
+      </tr>
+    </tbody>
+  </table>
+</main>
+</body>
+</html>
