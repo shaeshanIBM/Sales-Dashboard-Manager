@@ -286,7 +286,7 @@ def main() -> None:
     dataset = generate_sample_data(seed=42, plan_year=2027)
     print(f"\n1. Synthetic Dataset Loaded:")
     print(f"   • Total Deduplicated Opportunities: {len(dataset.opportunities)}")
-    print(f"   • Total Deduplicated Accounts:      {len(dataset.account_memberships)}")
+    print(f"   • Total Deduplicated Accounts:      {len(dataset.accounts)}")
     print(f"   • Total Product Lines:             {len(dataset.products)}")
     print(f"   • Configured Employees:             {len(dataset.employees)}")
     print(f"   • Plan Year:                       2027")
@@ -366,7 +366,6 @@ def main() -> None:
     # 5. Data Quality and Diagnostics
     dq = calculate_data_quality(
         opportunities=dataset.opportunities,
-        account_memberships=dataset.account_memberships,
         target_configs=dataset.target_configs,
         employees=dataset.employees,
         security_product_names=SECURITY_PRODUCT_NAMES,
@@ -378,7 +377,7 @@ def main() -> None:
     print("=" * 80)
     print(f"  • Total Discovered Opportunities:     {dq.total_discovered_opportunities}")
     print(f"  • Verified Relevant (Matched):        {dq.verified_relevant_opportunities}")
-    print(f"  • Verified Unrelated Accounts:        {dq.verified_unrelated_opportunities}")
+    print(f"  • Verified Unrelated Opportunities: {dq.verified_unrelated_opportunities}")
     print(f"  • Unverified / Error States:          {dq.unverified_opportunities}")
     print(f"  • Conflicting Duplicate Records:      {dq.conflicting_duplicate_records}")
     print(f"  • Unknown Stage Opportunities:        {dq.unknown_stage_count}")

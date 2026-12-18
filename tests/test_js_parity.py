@@ -177,11 +177,18 @@ def test_js_escape_matches_expected_html_escaping():
 
 
 def test_js_rounds_half_up_like_python_decimal():
-    """Regression: 19,717,200 / 8,000,000 = 246.465% must round to 246.47 in both languages
-    (a naive Math.round(x * 100) / 100 gave 246.46 and was caught by the parity suite)."""
+    """Regression: an exact half-way percentage must round half-up in both languages.
+
+    M5.1R re-baselined the synthetic data; the previous tie case (246.465%) no longer occurs, so the
+    tie is now constructed deterministically: 15,365,280 / 54,400,000 = 28.245% exactly. A naive
+    Math.round(x * 100) / 100 gives 28.24 while Decimal ROUND_HALF_UP gives 28.25.
+    """
+    from dashboard.target_editor import TargetFormValues, build_target_config
     ds = load_sample_dataset()
+    ds.target_configs["emp_02"] = build_target_config(
+        "emp_02", 2027, TargetFormValues(annual_pipeline_target=54_400_000))[0]
     payload = build_report_payload(ds, SCOPE_TEAM, TEAM_ENTITY_ID, AmountBasis.TOTAL, vm.AnalyticalFilters(), vm.collection_status(ds))
-    case = {"key": "k", "view": "emp_03", "basis": "tot", "target": payload["targets"]["emp_03"],
+    case = {"key": "k", "view": "emp_02", "basis": "tot", "target": payload["targets"]["emp_02"],
             "filters": {"q": [], "c": [], "s": [], "o": []}}
     js = run_node(payload, [case])["results"][0]["annual"]["attainment"]
-    assert js == 246.47 == vm.annual_metrics(ds, "emp_03", AmountBasis.TOTAL).pipeline_target_attainment
+    assert js == 28.25 == vm.annual_metrics(ds, "emp_02", AmountBasis.TOTAL).pipeline_target_attainment

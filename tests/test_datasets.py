@@ -78,7 +78,7 @@ def test_production_payload_from_extension_shape_loads_and_matches_sample_baseli
     ds = load_production_dataset()
     assert ds.status == STATUS_OK and not ds.is_sample
     team = vm.annual_metrics(ds, TEAM_ENTITY_ID, AmountBasis.TOTAL)
-    assert (team.opportunity_count, team.account_count, team.open_pipeline) == (83, 21, 71_482_800)
+    assert (team.opportunity_count, team.account_count, team.open_pipeline) == (69, 21, 58_031_600)
     # Production has no targets configured: unavailable, never borrowed from the sample.
     assert team.annual_pipeline_target is None and team.pipeline_target_attainment is None
 
@@ -94,7 +94,8 @@ def test_legacy_payload_has_no_membership_and_is_not_assigned_by_owner(write_pro
     paths.production_payload_file().write_text(json.dumps(legacy))
     ds = load_production_dataset()
     assert ds.status == STATUS_MEMBERSHIP_UNAVAILABLE and ds.legacy_opportunity_count == 1
-    assert "unavailable" in ds.status_message.lower()
+    msg = ds.status_message.lower()
+    assert "legacy" in msg and "opportunity team" in msg and "account team" not in msg.replace("account-level", "")
     assert vm.collection_status(ds).code == "membership_unavailable"
     for view in vm.view_options(ds):
         assert vm.scope_for_view(ds, view.view_id) == [], view.label

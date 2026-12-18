@@ -31,10 +31,10 @@ Completed work:
   - Implemented `EmployeeMatcher` with exact normalized full-name matching, alias support, duplicate ID checks, and configuration conflict detection. Rejects ambiguous first-name-only or partial matches.
 - **Data Models & Verification States (`dashboard/models.py`)**:
   - `MembershipVerificationStatus` Enum with full verification state coverage (`VERIFIED_MATCHED`, `VERIFIED_NO_MATCH`, `VERIFIED_EMPTY`, `ACCESS_DENIED`, `TIMEOUT`, `PARSING_ERROR`, `UNVERIFIED`, `LEGACY_UNAVAILABLE`) and helper properties.
-  - `Employee`, `AccountMembership`, `Opportunity`, `ProductLine`, `CollectionMetadata`, and `TargetConfig` dataclasses.
+  - `Employee`, `AccountMembership` (removed in M5.1R, replaced by `OpportunityMembership`), `Opportunity`, `ProductLine`, `CollectionMetadata`, and `TargetConfig` dataclasses.
   - `TargetConfig` validates non-negative quotas/targets, supports independent annual/quarterly targets and coverage multipliers, and provides safe division helpers.
 - **Employee Opportunity Association & Deduplication (`dashboard/association.py`)**:
-  - `associate_opportunities()` links opportunities to Account Team members by Salesforce account ID.
+  - `associate_opportunities()` linked opportunities to Account Team members by Salesforce account ID (**removed in M5.1R**; membership is now opportunity-level).
   - `deduplicate_opportunities()` deduplicates by Salesforce opportunity ID (`opportunity_id`), preserves many-to-many employee associations and product splits, and flags conflicting amounts or account IDs.
   - `deduplicate_accounts()` deduplicates by account record ID, distinguishing different accounts that share identical display names.
   - `filter_by_employee()` and `filter_entire_team()` for individual and deduplicated team views.
@@ -93,7 +93,7 @@ Status (verified from the workspace and by executed tests; see "Actual test resu
 | Standalone interactive HTML export (employee scope, deduplicated team scope, escaped scraped text, offline) | Done, tested incl. real headless Chrome | `dashboard/report.py`, `report_template.html`, `dashboard/report_core.js` |
 | Python == JavaScript financial semantics | Done, tested with node | `tests/test_js_parity.py`, `tests/js/parity_runner.js` |
 | Sample / production isolation (separate target + classification files, persistent SAMPLE DATA label) | Done, tested | `dashboard/paths.py`, `dashboard/datasets.py` |
-| Live Account Team extraction | **Not in scope – Milestone 5** | `extension/` unchanged |
+| Live collection (superseded Account Team plan → Opportunity Team) | **Not in scope – Milestone 5** | `extension/` unchanged |
 
 Key design points:
 
@@ -113,18 +113,85 @@ Actual test results (executed at the end of Milestone 4):
 
 Known limitations / not done in Milestone 4:
 
-- Production data requires Milestone 5 (v2 payload with Account Team). Until then a legacy extension payload loads but shows "membership unavailable" and assigns nothing by owner.
-- Official quota attainment is unavailable until verified credited sales exist (Account Team membership is not sales credit).
+- Production data requires Milestone 5 (schema 3.0 payload with Opportunity Team membership; originally planned as Account Team). Until then a legacy extension payload loads but shows "membership unavailable" and assigns nothing by owner.
+- Official quota attainment is unavailable until verified credited sales exist (Opportunity Team membership is not sales credit).
 - Non-CAD amounts without a configured conversion are excluded and flagged, not converted.
 - Interactive behaviour of the exported report is verified by headless render and node parity tests, not by scripted browser clicks; Streamlit AppTest does not execute the embedded JavaScript.
 - Manual visual acceptance (README checklist) has not been performed by the maintainer yet.
 
-## Milestone 5 – Account Team extraction via the visible browser UI (NEXT)
+## Milestone 5 – Cadence collection with verified Opportunity Team membership (IN PROGRESS)
 
-- Update the browser extension to extract Account Team membership from the visible IBM Sales Cloud interface (navigation: Sales → Opportunities → All Opportunities → Account Name → Related List Quick Links → Account Team).
-- Post versioned v2 payload to local receiver on `127.0.0.1:8502`.
-- Harden local receiver (payload validation, origin restrictions).
-- Integration requirements from M4: the payload must be the v2 shape parsed by `dashboard/config.parse_payload` (`schema_version` "2.0" with `opportunities`, `products`, `account_memberships`, `metadata`); the receiver must write `data/opportunities.json`; employee matching uses `dashboard/membership.EmployeeMatcher` against local `config/employees.json`; verified/unverified membership states must be preserved so the dashboard can show collection completeness. No other dashboard code should need to change.
+**Scope correction (authoritative from M5.1R).** Dhruva Suthar clarified the production workflow. The earlier plan (All Opportunities -> Account Name -> Account Team) is **superseded and must not be implemented**:
+
+1. Open IBM Sales Cloud and navigate to **IBM Consulting Cadence** from the ISC main page.
+2. Select the quarters **NQ, NQ+1, NQ+2, NQ+3** (a rolling future window; NQ is never hard-coded to a calendar quarter).
+3. Set **IBM Cons Market = CAN BU** and **Offering Market = Cybersecurity**; apply and read the opportunity table.
+4. Open each relevant opportunity through its Opportunity hyperlink -> **Opportunity Team**.
+5. Determine whether Dhruva or any of her four direct reports is a member of that opportunity's team.
+6. Keep verified matching opportunities, collect product details, send the membership-aware dataset to the local dashboard.
+
+Membership is authoritative **only** from each opportunity's own Opportunity Team. It is never inferred from Account Team, Opportunity Owner alone, account ownership, or other opportunities of the same account.
+
+**Exact Cadence selectors, filter controls, URLs and the Opportunity Team page behaviour are NOT known and remain pending approved live validation.** Nothing in this repository claims a verified selector.
+
+Sub-milestones:
+
+- **M5.1R – Scope correction and opportunity membership migration (IMPLEMENTED – not committed).** Details below.
+- **M5.2R – Opportunity Team extraction (COMPLETE OFFLINE).** Offline-fixture-first extractor for the Opportunity Team page; emits `opportunity_memberships`; live selectors remain unverified.
+- **M5.3R – Cadence navigation, filters and collection orchestration (COMPLETE OFFLINE).** Configurable link/filter observation, requested-versus-observed verification, rolling-quarter plans, opportunity-ID deduplication, Team orchestration and product gating are implemented through `extension/cadence_collect.js`; production selectors and popup wiring remain gated.
+- **M5.4R – Extension popup, configuration, progress and payload adapter (COMPLETE; production gated).** Popup and read-only preflight, local employee configuration import, persisted count-only progress, schema 3.0 adapter and isolated receiver/parser tests. No production collection or POST; receiver hardening and selector approval remain prerequisites.
+- **M5.5R – Offline end-to-end testing (COMPLETE OFFLINE).** Reproducible browser-fixture-to-payload-to-dashboard acceptance is implemented with an isolated receiver; live IBM collection remains gated.
+
+(Milestone 5.1 – improved opportunity/account hyperlink extraction – was completed earlier and is retained; its All-Opportunities list reader still produces opportunity rows but, on its own, yields UNVERIFIED membership.)
+
+### M5.1R – what changed
+
+- **Model:** `AccountMembership` removed. Added `OpportunityMembership` (opportunity record ID, raw member names, matched employee IDs, verification status, extraction timestamp, source `opportunity_team`, optional member roles), `AccountRecord` (metadata only), `QuarterPeriod`, `ScopeVerificationStatus` and `CadenceCollectionScope`. `Opportunity` gained `membership_source`, `membership_extracted_at`, `team_roles`, `collection_periods`. Existing verification states are kept, now meaning *opportunity-level* verification.
+- **Payload schema 3.0** (`PAYLOAD_SCHEMA_VERSION`): `opportunity_memberships` replaces `account_memberships`; `metadata.cadence_scope` carries requested filters, observed filters, periods and completeness. Schemas 1.0 / 2.0 / unknown are **legacy**: every opportunity is `LEGACY_UNAVAILABLE`, account-level membership is ignored and the dashboard shows "membership unavailable" until a fresh opportunity-level collection arrives.
+- **Local re-verification:** `parse_payload` re-derives matches from `raw_member_names` with `EmployeeMatcher`; claimed IDs/statuses in a payload are never trusted; a wrong membership source never verifies.
+- **Filtering:** `filter_by_employee` / `filter_entire_team` use verified opportunity-level membership only. Entire Team is the deduplicated union; shared opportunities are counted once. Accounts remain metadata for filters, reports and distinct counts.
+- **Scope model:** requested vs observed filters are separate; `verification_status` is derived (never claimed); relative quarters are normalized (`NQ`, `NQ+1`..); period actual labels/dates are kept when visible and flagged `mapping_verified=False` otherwise; no IBM fiscal calendar is invented. Plan-year / calendar-quarter annual reporting is unchanged.
+- **Dashboard/report:** Opportunity Team terminology everywhere; production empty-state describes the Cadence plan and the pending validation; collection-scope table in *Data quality*; report metadata `collectionScope`; the Cybersecurity offering filter is explicitly *not* the Security-only product amount basis; a Cadence collection is labelled a rolling-quarter pipeline snapshot, not a complete annual performance dataset.
+- **Extension:** `toPayloadV2` -> `toPayload` emitting schema 3.0 with empty `opportunity_memberships` (rows are UNVERIFIED until M5.2R). No scraping logic was added.
+- **Synthetic data:** membership is generated per opportunity by an independent RNG stream, so amounts/stages/dates/products are **unchanged** (125 opportunities, 28 accounts, 206 product lines). Includes accounts with differently-staffed opportunities, shared teams, no-configured-employee teams, unverified teams (all error states), owners who are not on the team, opportunities in overlapping Cadence periods, and a rolling window spanning 2027-2028 (labelled "synthetic", mapping unverified).
+- **Required regression fixture:** `generate_membership_regression_fixture()` / `tests/test_opportunity_membership.py` (one account, five opportunities A-E): Employee A 2 / $1,500,000; Employee B 2 / $1,250,000; Entire Team 3 / $1,750,000, one account; D excluded; E unresolved and excluded; completeness PARTIAL. A guard test proves these assertions fail under account inheritance.
+
+**Revised deterministic synthetic baseline (FY2027, Total basis, seed 42).** The M4 figures were produced by account-inherited membership and are superseded; they changed only because membership changed:
+
+| View | Opps | Accounts | Open | Qualified | Closed-won | Target |
+|---|---:|---:|---:|---:|---:|---:|
+| Jordan Miller (manager) | 15 | 7 | $24,760,720 | $18,807,720 | $0 | $10,000,000 |
+| Taylor Vance | 19 | 8 | $15,365,280 | $13,091,280 | $3,604,150 | $8,000,000 |
+| Morgan Reed | 27 | 11 | $20,524,000 | $10,717,000 | $10,054,450 | $8,000,000 |
+| Sam Casey | 18 | 9 | $13,284,000 | $9,029,000 | $3,981,150 | $8,000,000 |
+| Riley Harper | 16 | 7 | $11,062,000 | $7,903,000 | $4,994,150 | not configured |
+| Entire Team | 69 | 21 | $58,031,600 | $43,693,600 | $18,613,600 | $40,000,000 |
+
+Entire Team quarterly open: Q1 $15,173,000 / Q2 $20,723,600 / Q3 $14,332,000 / Q4 $7,803,000. Sum of individual open $84,996,000 vs deduplicated team $58,031,600 (overlap $26,964,400). The 7 hand-calculated fixtures in `verify_metrics.py` are unchanged.
+
+Old tests whose expectations legitimately changed (business requirement change, not weakened): hard-coded sample figures in `test_viewmodel.py`, `test_app_ui.py`, `test_report.py`, `test_targets.py`, `test_datasets.py`, `scripts/verify_dashboard.py`; Scenario A-D/F tests in `test_sample_data.py` (account-level -> opportunity-level); the v2 account-inheritance test in `test_config.py`; `toPayloadV2`/"2.0" assertions in `test_extension_extraction.py`; the half-up rounding parity test (the old 246.465% tie no longer exists in the sample, so a deterministic tie 15,365,280 / 54,400,000 = 28.245% is constructed instead); `unverified_opportunities` 20 -> 27 (opportunity-level error states).
+
+Outstanding assumptions / pending live validation: Cadence page structure, filter control behaviour, quarter-to-fiscal-period mapping, Opportunity Team page layout and member display names (all unknown); whether Opportunity Team roles/credit metadata exist (modelled as optional); the local receiver is not yet hardened (M5.4R).
+
+## Milestone 5.4R – Popup and payload integration (COMPLETE OFFLINE; PRODUCTION GATED)
+
+- The popup shows Cadence page readiness, required/observed IBM Cons Market, Offering Market and NQ–NQ+3 filters, local employee config status/count, Opportunity Team source, collection stage, count-only progress, and completion/error status.
+- Employee config is imported from the existing JSON configuration and validated with the extension's existing employee matcher. It is stored only in local browser extension storage; no competing checked-in config/schema is introduced.
+- Verify is read-only. No filter automation or Cadence navigation is performed. The Start action reports the explicit gate; background code does not scrape, navigate, or POST. Stop marks the run incomplete. Progress values contain counts/status only and persist in `chrome.storage.local` across popup reopen.
+- The payload adapter reuses `SFOppExtract.toPayload`, emits schema 3.0 and Cadence metadata, preserves relative opportunity periods, excludes non-Opportunity-Team membership, and cannot mark partial/interrupted work completed. The Python parser re-derives employee matches.
+- The extension no longer requests Salesforce/Force host permissions. It uses `activeTab`, `scripting`, `storage`, and the exact loopback receiver host. No cookies, Salesforce tokens, session IDs, or credentials are requested.
+- The existing receiver in `app.py` remains unhardened and unchanged. Production collection/POST is gated pending Milestone 6 security hardening, approved selectors, and explicit approval. No IBM Sales Cloud connection or production storage write is part of M5.4R.
+- Verification: `tests/test_extension_popup.py` uses fictional employee data, schema parsing, and an isolated loopback test receiver; no synthetic records are written to production storage.
+- Actual verification (2026-12-18): **483 passed, 0 failed, 0 skipped**; metric verification passed; **93 dashboard consistency checks passed**; Python compileall, all extension/test JavaScript syntax checks, and manifest JSON parsing passed. The local employee loader reported five employees and five unique identifiers.
+
+## Milestone 5.5R – offline end-to-end acceptance (COMPLETED OFFLINE)
+
+- Cadence filter verification, opportunity extraction, opportunity-ID deduplication, Opportunity Team extraction, employee matching, product extraction/gating, schema 3.0 payload, Python parsing, isolated loopback receiving and dashboard/financial assertions are connected in `scripts/verify_m5_5_acceptance.py`.
+- The utility ran fictional fixtures in headless Chrome and reports browser-executed versus mocked fallback explicitly.
+- The deterministic A-E acceptance totals pass without static sample-data substitution.
+- Repeated Opportunity A across NQ and NQ+1 remains unique for financial totals.
+- M5.5R verification: utility passed; complete suite and remaining verifiers will be recorded in `MILESTONE_5_HANDOFF.md`.
+- Live Cadence URLs/selectors, approved live navigation, official credited sales and secure receiver integration are unresolved; Milestone 6 is not started.
 
 ## Milestone 6 – Polish and documentation
 
@@ -135,7 +202,7 @@ Known limitations / not done in Milestone 4:
 ```bash
 cd /Users/shaeshanibm/Documents/sales_dashboard_manager
 .venv/bin/streamlit run app.py          # http://127.0.0.1:8501
-.venv/bin/python -m pytest -q           # Run full automated test suite (237 tests)
+.venv/bin/python -m pytest -q           # Run full automated test suite (see MILESTONE_5_HANDOFF.md for the current count)
 .venv/bin/python scripts/verify_metrics.py
 .venv/bin/python scripts/verify_dashboard.py
 ```

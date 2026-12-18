@@ -34,16 +34,18 @@ from dashboard.datasets import TEAM_ENTITY_ID, load_sample_dataset  # noqa: E402
 from dashboard.metrics import AmountBasis, calculate_employee_metrics, calculate_team_metrics  # noqa: E402
 from dashboard.report import SCOPE_EMPLOYEE, SCOPE_TEAM, build_report_payload  # noqa: E402
 
-# Reference values produced by scripts/verify_metrics.py (FY2027, Total basis, seed 42).
+# REVISED reference values (M5.1R opportunity-level membership; FY2027, Total basis, seed 42).
+# Opportunities, amounts, stages, dates and products are unchanged from Milestone 4; only the verified
+# Opportunity Team membership of each opportunity changed, so per-employee and team figures are re-baselined.
 EXPECTED = {
-    "emp_01": (16, 5, 24_639_720, 18_686_720, 2_611_800, 10_000_000),
-    "emp_02": (27, 7, 23_606_280, 21_332_280, 8_303_150, 8_000_000),
-    "emp_03": (28, 6, 19_717_200, 10_795_200, 11_413_650, 8_000_000),
-    "emp_04": (19, 6, 12_951_000, 8_696_000, 2_748_950, 8_000_000),
-    "emp_05": (19, 5, 15_336_000, 12_177_000, 2_669_150, None),
-    TEAM_ENTITY_ID: (83, 21, 71_482_800, 57_144_800, 22_584_600, 40_000_000),
+    "emp_01": (15, 7, 24_760_720, 18_807_720, 0, 10_000_000),
+    "emp_02": (19, 8, 15_365_280, 13_091_280, 3_604_150, 8_000_000),
+    "emp_03": (27, 11, 20_524_000, 10_717_000, 10_054_450, 8_000_000),
+    "emp_04": (18, 9, 13_284_000, 9_029_000, 3_981_150, 8_000_000),
+    "emp_05": (16, 7, 11_062_000, 7_903_000, 4_994_150, None),
+    TEAM_ENTITY_ID: (69, 21, 58_031_600, 43_693_600, 18_613_600, 40_000_000),
 }
-TEAM_Q = {"Q1": 18_419_200, "Q2": 23_789_600, "Q3": 19_147_000, "Q4": 10_127_000}
+TEAM_Q = {"Q1": 15_173_000, "Q2": 20_723_600, "Q3": 14_332_000, "Q4": 7_803_000}
 
 failures = []
 checks = 0
@@ -102,13 +104,13 @@ def main() -> int:
     print(f"    Sum of individual open pipelines : {money(indiv)}")
     print(f"    Deduplicated Entire Team         : {money(team.open_pipeline)}")
     print(f"    Overlap                          : {money(round(indiv - team.open_pipeline, 2))}")
-    check(indiv == 96_250_200 and team.open_pipeline == 71_482_800 and round(indiv - team.open_pipeline, 2) == 24_767_400, "team overlap")
+    check(indiv == 84_996_000 and team.open_pipeline == 58_031_600 and round(indiv - team.open_pipeline, 2) == 26_964_400, "team overlap")
     q = {k: v.open_pipeline for k, v in team.quarterly.items()}
     print("    Team quarterly open pipeline     : " + "  ".join(f"{k} {money(v)}" for k, v in q.items()))
     check(q == TEAM_Q, "team quarterly baseline")
-    check(team.annual_pipeline_target == 40_000_000 and team.pipeline_target_attainment == 178.71,
-          "team attainment 178.7%", str(team.pipeline_target_attainment))
-    check(round(team.pipeline_coverage, 2) == 7.15, "team coverage 7.15x", str(team.pipeline_coverage))
+    check(team.annual_pipeline_target == 40_000_000 and team.pipeline_target_attainment == 145.08,
+          "team attainment 145.1%", str(team.pipeline_target_attainment))
+    check(round(team.pipeline_coverage, 2) == 5.8, "team coverage 5.80x", str(team.pipeline_coverage))
 
     print("\n[4] Opportunity-table subtotals vs engine (plan-year scope)")
     for basis in (AmountBasis.TOTAL, AmountBasis.SECURITY):

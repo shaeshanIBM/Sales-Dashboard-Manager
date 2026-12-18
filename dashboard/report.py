@@ -43,6 +43,7 @@ from dashboard.viewmodel import (
     qualified_stage_assumption_text,
     quarter_label,
     scope_for_view,
+    scope_summary_text,
     target_for_view,
     target_source_label,
     view_display_name,
@@ -59,7 +60,7 @@ CORE_JS_PATH = Path(__file__).resolve().parent / "report_core.js"
 
 TEAM_EXPORT_WARNING = (
     "Confidentiality warning: the Entire Team report embeds the underlying deduplicated team "
-    "opportunity dataset, every configured employee's account-team associations and all "
+    "opportunity dataset, every configured employee's Opportunity Team associations and all "
     "configured targets. Hiding a view in the report is not a security boundary — anyone who "
     "has the HTML file can read all of the embedded data. Share it only with people who are "
     "authorised to see the whole team's information."
@@ -151,7 +152,7 @@ def build_report_payload(
         team_id = None
         scope_label = f"Selected employee report — {name}"
         export_scope = (
-            f"Export scope: all opportunities associated with {name} through verified Account Team membership "
+            f"Export scope: all opportunities associated with {name} through verified Opportunity Team membership "
             f"({len(rows)} opportunities, all close years), and {name}'s own targets only. The filters and amount "
             "basis that were active when this report was exported are its starting state; they can be changed "
             "inside this scope. No other employee's opportunities, targets or the team comparison are included. "
@@ -167,7 +168,7 @@ def build_report_payload(
         scope_label = "Entire Team report"
         export_scope = (
             f"Export scope: the deduplicated Entire Team dataset ({len(rows)} unique opportunities, all close years), "
-            "every configured employee's account-team associations and all employee and team targets. The filters and "
+            "every configured employee's Opportunity Team associations and all employee and team targets. The filters and "
             "amount basis that were active when this report was exported are its starting state. "
             "CONFIDENTIAL: anyone with this file can read all embedded team data. This is a static snapshot."
         )
@@ -185,6 +186,7 @@ def build_report_payload(
             "scopeLabel": scope_label,
             "exportScope": export_scope,
             "completeness": {"code": collection.code, "label": collection.label},
+            "collectionScope": scope_summary_text(ds),
             "qualifiedNote": qualified_stage_assumption_text(),
             "currency": "CAD",
             "noCloseDate": NO_CLOSE_DATE,

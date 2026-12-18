@@ -2,7 +2,8 @@
 
 Everything here is a thin adapter around the validated Milestone 2/3 modules:
 
-* membership scope  -> `association.filter_by_employee` / `filter_entire_team`
+* membership scope  -> `association.filter_by_employee` / `filter_entire_team` (verified Opportunity Team
+                       membership, per opportunity)
 * every financial figure -> `metrics.calculate_*` (via `calculate_scope_metrics`)
 
 No financial formula is re-implemented in this module. It only (a) chooses the scope,
@@ -49,7 +50,7 @@ from dashboard.metrics import (
     normalize_stage,
     parse_close_date_quarter,
 )
-from dashboard.models import Opportunity, TargetConfig
+from dashboard.models import CadenceCollectionScope, Opportunity, ScopeVerificationStatus, TargetConfig
 
 NO_CLOSE_DATE = "No close date"
 QUARTERS = ("Q1", "Q2", "Q3", "Q4")
@@ -338,9 +339,9 @@ def collection_quality(ds: DashboardDataset) -> DataQualityReport:
     """Collection-level diagnostics over everything received (not employee specific)."""
     rep = calculate_data_quality(
         ds.opportunities,
-        account_memberships=ds.account_memberships,
         target_configs=ds.target_configs,
         employees=ds.employees,
+        collection_scope=ds.metadata.cadence_scope,
     )
     return replace(rep, unclassified_product_lines_count=count_unclassified_lines(ds.opportunities, ds.classification))
 
@@ -374,6 +375,89 @@ def collection_status(ds: DashboardDataset, quality: Optional[DataQualityReport]
         return CollectionStatus("partial", "Partial collection", "warning",
                                 f"Financial totals are known partial totals. {notes}")
     return CollectionStatus("complete", "Complete collection", "success", "No collection-level gaps were detected.")
+
+
+# --------------------------------------------------------------------------- collection scope
+SECURITY_BASIS_NOTE = (
+    "Cybersecurity is the Cadence offering-market filter that selects which opportunities are collected. "
+    "Security-only amounts are determined separately by product classification; an opportunity in the "
+    "Cybersecurity offering scope is not automatically counted as Security revenue."
+)
+ROLLING_SNAPSHOT_NOTICE = (
+    "Cadence rolling-quarter pipeline snapshot — a forward-looking window of opportunities, not a complete "
+    "annual performance dataset. Annual and calendar-quarter figures cover only the opportunities collected."
+)
+
+
+def cadence_scope_of(ds: DashboardDataset) -> Optional[CadenceCollectionScope]:
+    return ds.metadata.cadence_scope
+
+
+def scope_kind_text(ds: DashboardDataset) -> str:
+    """One-line description of what kind of dataset this is."""
+    if ds.is_sample:
+        return ("Synthetic sample (fictional). It contains a rolling Cadence window plus out-of-window records "
+                "so annual views can be demonstrated.")
+    if cadence_scope_of(ds) is not None:
+        return ROLLING_SNAPSHOT_NOTICE
+    return "Collection scope not reported by this payload; it must not be treated as a complete annual dataset."
+
+
+def scope_rows(ds: DashboardDataset) -> List[Tuple[str, str]]:
+    """Collection-scope description rows. Requested filters and OBSERVED filters are always shown separately."""
+    sc = cadence_scope_of(ds)
+    rows: List[Tuple[str, str]] = [("Dataset type", scope_kind_text(ds))]
+    if sc is None:
+        rows.append(("Source", "Not reported"))
+        return rows
+    obs = sc.observed_filters or {}
+
+    def seen(key: str) -> str:
+        v = obs.get(key)
+        return ", ".join(v) if isinstance(v, (list, tuple)) and v else (str(v) if v else "Not observed")
+
+    rows += [
+        ("Source", "IBM Consulting Cadence" if sc.source == "ibm_consulting_cadence" else sc.source),
+        ("Requested IBM Cons Market", sc.requested_cons_market),
+        ("Requested Offering Market", sc.requested_offering_market),
+        ("Requested quarters (relative)", ", ".join(sc.requested_relative_quarters)),
+        ("Observed IBM Cons Market", seen("ibm_cons_market")),
+        ("Observed Offering Market", seen("offering_market")),
+        ("Observed quarters", seen("quarters")),
+        ("Scope verification", sc.verification_status.value.replace("_", " ")),
+    ]
+    by_rel = {p.relative_label: p for p in sc.periods}
+    for rel in sc.requested_relative_quarters:
+        p = by_rel.get(rel)
+        if p is None or not (p.actual_label or p.start_date):
+            text = "Actual period unavailable — mapping unverified"
+        else:
+            span = f" ({p.start_date} to {p.end_date})" if p.start_date and p.end_date else ""
+            text = f"{p.actual_label or 'period dates only'}{span}" + ("" if p.mapping_verified else " — mapping unverified")
+        rows.append((f"Period {rel}", text))
+    if sc.spans_multiple_years:
+        rows.append(("Calendar years spanned", ", ".join(str(y) for y in sc.calendar_years_spanned or [])))
+    rows += [
+        ("Scope collection completeness", sc.completeness_status),
+        ("Scope collected at", sc.collected_at or "Not recorded"),
+        ("Offering scope vs Security amounts", SECURITY_BASIS_NOTE),
+    ]
+    return rows
+
+
+def scope_summary_text(ds: DashboardDataset) -> str:
+    """Compact single-paragraph scope description (report metadata, captions)."""
+    sc = cadence_scope_of(ds)
+    if sc is None:
+        return scope_kind_text(ds)
+    state = sc.verification_status
+    filt = (f"IBM Cons Market {sc.requested_cons_market}, Offering Market {sc.requested_offering_market}, "
+            f"quarters {', '.join(sc.requested_relative_quarters)}")
+    return (f"{'Synthetic sample of an ' if ds.is_sample else ''}IBM Consulting Cadence collection requested for {filt}; "
+            f"filters {'observed as applied' if state == ScopeVerificationStatus.VERIFIED else state.value.replace('_', ' ')}; "
+            f"actual period mapping {'verified' if sc.period_mapping_verified else 'unverified'}. "
+            + ("This is a rolling-quarter pipeline snapshot, not a complete annual performance dataset. "
+               if not ds.is_sample else "") + SECURITY_BASIS_NOTE).strip()
 
 
 # --------------------------------------------------------------------------- amount helpers
@@ -454,7 +538,7 @@ def build_kpis(
     has_scope = bool(scope)
     primary: List[KPI] = [
         KPI("opps", "Associated opportunities", f"{m.opportunity_count:,}", "info",
-            f"FY{year} close dates · count", "Opportunities on accounts where this view's employee(s) are verified Account Team members."),
+            f"FY{year} close dates · count", "Opportunities whose own Opportunity Team verifiably includes this view's employee(s)."),
         KPI("accounts", "Associated accounts", f"{m.account_count:,}", "info", f"FY{year} · unique Salesforce accounts"),
         money("open", "Open pipeline", m.open_pipeline, [StageCategory.OPEN]),
         money("qualified", "Qualified pipeline", m.qualified_pipeline, [StageCategory.OPEN], qualified_only=True,

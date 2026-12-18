@@ -9,8 +9,10 @@ Exactly two operational data sources exist:
 The two are completely isolated: different classification files, different target files,
 and production mode never falls back to synthetic data.
 
-Production payload handling is intentionally conservative. A legacy (v1) payload carries no
-verified Account Team membership, so none of its opportunities are assigned to any employee.
+Production payload handling is intentionally conservative. Employee membership is only ever taken
+from verified OPPORTUNITY TEAM records (payload schema 3.0). A legacy payload (v1, or the account-level
+v2) carries no verified Opportunity Team membership, so none of its opportunities are assigned to any
+employee until fresh opportunity-level verification arrives.
 """
 from __future__ import annotations
 
@@ -21,7 +23,7 @@ from functools import lru_cache
 from typing import Dict, List, Optional
 
 from dashboard import paths
-from dashboard.association import filter_entire_team
+from dashboard.association import accounts_from_opportunities, filter_entire_team
 from dashboard.classification import (
     Classification,
     apply_classification,
@@ -32,11 +34,13 @@ from dashboard.config import load_employee_config, load_target_config, parse_pay
 from dashboard.membership import EmployeeMatcher
 from dashboard.metrics import parse_close_date_quarter
 from dashboard.models import (
-    AccountMembership,
+    PAYLOAD_SCHEMA_VERSION,
+    AccountRecord,
     CollectionMetadata,
     Employee,
     MembershipVerificationStatus,
     Opportunity,
+    OpportunityMembership,
     TargetConfig,
 )
 from dashboard.sample_data import SYNTHETIC_PRODUCT_CATALOG, SampleDataset, generate_sample_data
@@ -51,7 +55,7 @@ SOURCE_PRODUCTION = "production"
 STATUS_OK = "ok"
 STATUS_NO_DATA = "no_data"                          # production: nothing received yet
 STATUS_SETUP_REQUIRED = "setup_required"            # production: local employee config missing/invalid
-STATUS_MEMBERSHIP_UNAVAILABLE = "membership_unavailable"  # production: legacy payload, no Account Team data
+STATUS_MEMBERSHIP_UNAVAILABLE = "membership_unavailable"  # production: legacy payload, no Opportunity Team data
 STATUS_ERROR = "error"                              # production: payload unreadable
 
 
@@ -63,7 +67,7 @@ class DashboardDataset:
     is_sample: bool = False
     employees: List[Employee] = field(default_factory=list)  # manager first
     opportunities: List[Opportunity] = field(default_factory=list)  # classification applied, deduplicated
-    account_memberships: List[AccountMembership] = field(default_factory=list)
+    opportunity_memberships: List[OpportunityMembership] = field(default_factory=list)
     metadata: CollectionMetadata = field(default_factory=CollectionMetadata)
     classification: Classification = field(default_factory=Classification)
     target_configs: Dict[str, TargetConfig] = field(default_factory=dict)  # for `plan_year` only
@@ -102,6 +106,11 @@ class DashboardDataset:
             if y:
                 years.add(y)
         return sorted(years)
+
+    @property
+    def accounts(self) -> List[AccountRecord]:
+        """Distinct account metadata (id + name). Used for filtering and counts, never for membership."""
+        return accounts_from_opportunities(self.opportunities)
 
     def team_scope(self) -> List[Opportunity]:
         return filter_entire_team(self.opportunities, self.employee_ids)
@@ -152,7 +161,7 @@ def load_sample_dataset(plan_year: int = DEFAULT_PLAN_YEAR) -> DashboardDataset:
         is_sample=True,
         employees=list(base.employees),
         opportunities=apply_classification(base.opportunities, cls),
-        account_memberships=list(base.account_memberships),
+        opportunity_memberships=list(base.opportunity_memberships),
         metadata=base.metadata,
         classification=cls,
         target_configs=targets,
@@ -194,25 +203,26 @@ def load_production_dataset(plan_year: int = DEFAULT_PLAN_YEAR) -> DashboardData
         return ds
     try:
         payload = json.loads(payload_path.read_text())
-        opps, _products, accounts, metadata = parse_payload(payload, matcher)
+        opps, _products, memberships, metadata = parse_payload(payload, matcher)
     except (ValueError, OSError, AttributeError, TypeError) as exc:
         ds.status = STATUS_ERROR
         ds.status_message = f"The received payload could not be read: {exc}"
         return ds
 
     ds.metadata = metadata
-    ds.account_memberships = accounts
+    ds.opportunity_memberships = memberships
     ds.opportunities = apply_classification(opps, ds.classification)
     ds.collected_at = metadata.collected_at or datetime.fromtimestamp(payload_path.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
 
     legacy = [o for o in opps if o.verification_status == MembershipVerificationStatus.LEGACY_UNAVAILABLE]
     ds.legacy_opportunity_count = len(legacy)
-    if metadata.schema_version == "1.0" or (opps and len(legacy) == len(opps)):
+    if metadata.schema_version != PAYLOAD_SCHEMA_VERSION or (opps and len(legacy) == len(opps)):
         ds.status = STATUS_MEMBERSHIP_UNAVAILABLE
         ds.status_message = (
-            "The received data is a legacy payload without verified Account Team membership. "
-            "Employee membership information is unavailable, so no opportunities have been "
-            "assigned to any employee."
+            f"The received data is a legacy payload (schema {metadata.schema_version}) without verified "
+            "Opportunity Team membership. Account-level membership is not accepted as opportunity-level "
+            "membership, so no opportunities have been assigned to any employee. A fresh collection that "
+            "verifies each opportunity's Opportunity Team is required."
         )
     else:
         ds.status = STATUS_OK

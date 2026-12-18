@@ -141,11 +141,11 @@ def test_sample_baseline_restored_when_override_file_removed():
 def test_changing_target_changes_attainment_and_not_the_pipeline():
     ds = load_sample_dataset()
     before = vm.annual_metrics(ds, "emp_01", AmountBasis.TOTAL)
-    ds.target_configs["emp_01"] = build_target_config("emp_01", 2027, form(annual_pipeline_target=49_279_440))[0]
+    ds.target_configs["emp_01"] = build_target_config("emp_01", 2027, form(annual_pipeline_target=49_521_440))[0]
     after = vm.annual_metrics(ds, "emp_01", AmountBasis.TOTAL)
     assert after.open_pipeline == before.open_pipeline
     assert after.pipeline_target_attainment == 50.0
-    assert after.remaining_pipeline_target_gap == 24_639_720
+    assert after.remaining_pipeline_target_gap == 24_760_720
 
 
 def test_other_years_are_unconfigured_not_zero():

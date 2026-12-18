@@ -3,19 +3,88 @@
 <head>
   <meta charset="utf-8">
   <style>
-    body { width: 380px; font: 13px -apple-system, system-ui, sans-serif; margin: 12px; }
-    button { margin: 6px 6px 0 0; padding: 6px 12px; }
-    #status { margin-top: 10px; white-space: pre-wrap; }
+    :root { color-scheme: light; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #17212b; background: #f5f7f8; }
+    * { box-sizing: border-box; }
+    body { width: 430px; margin: 0; padding: 16px; font-size: 12px; }
+    header { border-bottom: 1px solid #c8d0d6; padding: 0 0 12px; margin-bottom: 12px; }
+    h1 { font-size: 17px; line-height: 1.2; margin: 0 0 5px; }
+    .subtle { color: #52616b; }
+    section { padding: 10px 0; border-bottom: 1px solid #dce2e6; }
+    h2 { font-size: 12px; text-transform: uppercase; margin: 0 0 8px; color: #364650; }
+    .row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+    .row span:last-child { text-align: right; overflow-wrap: anywhere; }
+    .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+    .filter { min-width: 0; }
+    .filter label { display: block; color: #52616b; margin-bottom: 3px; }
+    .filter strong { display: block; overflow-wrap: anywhere; font-weight: 600; }
+    .actions { display: flex; gap: 8px; padding-top: 12px; }
+    button, .file-button { border: 1px solid #52616b; background: #fff; color: #17212b; border-radius: 4px; padding: 7px 10px; font: inherit; cursor: pointer; }
+    button.primary { color: #fff; background: #176b55; border-color: #176b55; }
+    button:disabled { opacity: .5; cursor: default; }
+    .state { border-left: 3px solid #52616b; padding: 7px 9px; margin-top: 8px; background: #fff; line-height: 1.4; }
+    .state.good { border-color: #16834a; }
+    .state.warn { border-color: #a56a00; }
+    .state.error { border-color: #b42318; }
+    .metrics { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+    .metrics .row { border-bottom: 1px solid #e6eaed; }
+    .periods { font-variant-numeric: tabular-nums; }
+    input[type="file"] { display: none; }
+    #configMessage { min-height: 16px; margin-top: 6px; }
+    #progressMessage { margin-top: 8px; }
+    footer { padding-top: 10px; font-size: 11px; color: #52616b; line-height: 1.35; }
   </style>
 </head>
 <body>
-  <b>Send opportunities to dashboard</b>
-  <p>Open your opportunities table in Salesforce first. You can close this popup while it runs.</p>
-  <button id="prod">Send with product split</button>
-  <button id="opps">Opportunities only</button>
-  <button id="stop">Stop</button>
-  <button id="cont" style="display:none">Continue</button>
-  <div id="status"></div>
+  <header>
+    <h1>Cadence Collection Manager</h1>
+    <div id="readiness" class="subtle">Cadence page not verified</div>
+  </header>
+
+  <section>
+    <h2>Cadence filters</h2>
+    <div class="filters">
+      <div class="filter"><label>IBM Cons Market</label><strong>Required: CAN BU</strong><strong id="observedCons">Observed: not verified</strong></div>
+      <div class="filter"><label>Offering Market</label><strong>Required: Cybersecurity</strong><strong id="observedOffering">Observed: not verified</strong></div>
+      <div class="filter"><label>Relative quarters</label><strong>Required: NQ through NQ+3</strong><strong id="observedQuarters">Observed: not verified</strong></div>
+      <div class="filter"><label>Employee configuration</label><strong id="configStatus">Not configured</strong><strong id="employeeCount">0 configured</strong></div>
+    </div>
+    <div class="row"><span>Opportunity Team source</span><strong>Each opportunity's Opportunity Team</strong></div>
+    <div id="configurationStatus" class="state warn">Configuration has not been verified.</div>
+    <div class="actions">
+      <button id="verify" class="primary">Verify configuration</button>
+      <label class="file-button" for="employeeFile">Import local employee config</label>
+      <input id="employeeFile" type="file" accept="application/json,.json">
+    </div>
+    <div id="configMessage" class="subtle" aria-live="polite"></div>
+  </section>
+
+  <section>
+    <h2>Collection progress</h2>
+    <div class="row periods"><span>Quarter periods</span><strong id="periodProgress">0 of 4 complete</strong></div>
+    <div class="metrics">
+      <div class="row"><span>Discovered opportunities</span><strong id="discovered">0</strong></div>
+      <div class="row"><span>Unique opportunities</span><strong id="unique">0</strong></div>
+      <div class="row"><span>Opportunity Teams checked</span><strong id="teamsChecked">0</strong></div>
+      <div class="row"><span>Matching opportunities</span><strong id="matching">0</strong></div>
+      <div class="row"><span>Verified unrelated</span><strong id="unrelated">0</strong></div>
+      <div class="row"><span>Unverified</span><strong id="unverified">0</strong></div>
+      <div class="row"><span>Product pages checked</span><strong id="productsChecked">0</strong></div>
+      <div class="row"><span>Product lines extracted</span><strong id="productLines">0</strong></div>
+      <div class="row"><span>Extraction failures</span><strong id="failures">0</strong></div>
+      <div class="row"><span>Completeness</span><strong id="completeness">Not started</strong></div>
+    </div>
+    <div class="row"><span>Current stage</span><strong id="stage">Ready</strong></div>
+    <div id="progressMessage" class="state">No collection started.</div>
+    <div class="actions">
+      <button id="start" class="primary">Start collection</button>
+      <button id="stop">Stop collection</button>
+    </div>
+  </section>
+
+  <footer>Read-only filter verification. Collection and receiver posting remain disabled pending approved selector validation and Milestone 6 security hardening.</footer>
+  <script src="employee_match.js"></script>
+  <script src="cadence_collect.js"></script>
+  <script src="popup_state.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

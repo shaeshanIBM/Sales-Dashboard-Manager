@@ -129,7 +129,7 @@ function render() {
     (META.isSample ? '<span class="badge b-sample">SAMPLE DATA</span>' : '') +
     '<span class="badge ' + (META.completeness.code === 'complete' ? 'b-ok' : 'b-warn') + '">' + esc(META.completeness.label) + '</span>' +
     '<span class="badge b-info">' + esc(META.scopeLabel) + '</span>';
-  document.getElementById('scope').textContent = META.exportScope;
+  document.getElementById('scope').textContent = META.exportScope + ' Collection scope: ' + META.collectionScope;
 
   // ---- plan-year performance (unfiltered by analytical filters)
   const a = C.annual(rows, basis, Y, tg), qs = C.quarterly(rows, basis, Y, tg);

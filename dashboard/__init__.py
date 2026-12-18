@@ -1,8 +1,10 @@
 """Sales Dashboard Manager core package."""
 from dashboard.association import (
-    associate_opportunities,
+    accounts_from_opportunities,
+    apply_opportunity_memberships,
     deduplicate_accounts,
     deduplicate_opportunities,
+    deduplicate_opportunity_memberships,
     filter_by_employee,
     filter_entire_team,
 )
@@ -13,29 +15,39 @@ from dashboard.config import (
 )
 from dashboard.membership import EmployeeMatcher, normalize_name
 from dashboard.models import (
-    AccountMembership,
+    AccountRecord,
+    CadenceCollectionScope,
     CollectionMetadata,
     Employee,
     EmployeeRole,
     MembershipVerificationStatus,
     Opportunity,
+    OpportunityMembership,
     ProductLine,
+    QuarterPeriod,
+    ScopeVerificationStatus,
     TargetConfig,
 )
 
 __all__ = [
-    "AccountMembership",
+    "AccountRecord",
+    "CadenceCollectionScope",
     "CollectionMetadata",
     "Employee",
     "EmployeeMatcher",
     "EmployeeRole",
     "MembershipVerificationStatus",
     "Opportunity",
+    "OpportunityMembership",
     "ProductLine",
+    "QuarterPeriod",
+    "ScopeVerificationStatus",
     "TargetConfig",
-    "associate_opportunities",
+    "accounts_from_opportunities",
+    "apply_opportunity_memberships",
     "deduplicate_accounts",
     "deduplicate_opportunities",
+    "deduplicate_opportunity_memberships",
     "filter_by_employee",
     "filter_entire_team",
     "load_employee_config",

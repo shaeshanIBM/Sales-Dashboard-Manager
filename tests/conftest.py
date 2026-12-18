@@ -66,7 +66,7 @@ def write_production_employees():
 
 @pytest.fixture
 def write_production_payload(write_production_employees):
-    """Writes the synthetic v2.0 payload as if it had been received from the browser extension."""
+    """Writes the synthetic v3.0 payload (opportunity-level memberships) as if it had been received from the browser extension."""
     def _write():
         base = write_production_employees()
         paths.production_payload_file().write_text(json.dumps(base.to_payload_dict()))

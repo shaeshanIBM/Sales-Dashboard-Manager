@@ -349,7 +349,6 @@ def test_data_quality_report():
 
     dq = calculate_data_quality(
         opportunities=dataset.opportunities,
-        account_memberships=dataset.account_memberships,
         target_configs=dataset.target_configs,
         employees=dataset.employees,
     )

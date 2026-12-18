@@ -79,3 +79,107 @@ def run_fixture(name: str, tmp_path: Path, scope: Optional[Dict[str, Any]] = Non
     result = json.loads(base64.b64decode(proc.stdout.strip()).decode("utf-8"))
     assert "harness_error" not in result, result["harness_error"]
     return result
+
+
+# ----------------------------------------------------------------------------------------------- M5.2R Opportunity Team
+TEAM_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "opportunity_teams"
+TEAM_TIMING = {"settleMs": 60, "loadWaitMs": 3000, "tableWaitMs": 2500}
+
+# Fictional configured employees used by the Opportunity Team tests (names only; no real people).
+TEAM_EMPLOYEES = [
+    {"employee_id": "emp_a", "display_name": "Alex Alpha", "aliases": [], "salesforce_user_id": None},
+    {"employee_id": "emp_b", "display_name": "Blair Beta", "aliases": ["Bee Beta"], "salesforce_user_id": None},
+    {"employee_id": "emp_c", "display_name": "Zoe Renee", "aliases": [], "salesforce_user_id": None},
+    {"employee_id": "emp_d", "display_name": "Casey Delta", "aliases": [], "salesforce_user_id": None},
+    {"employee_id": "emp_e", "display_name": "Dana Epsilon", "aliases": ["Dana E. Epsilon"], "salesforce_user_id": None},
+]
+
+
+def team_request(opp15: str, name: Optional[str] = None, url_id: Optional[str] = None) -> Dict[str, Any]:
+    """Request as produced for one row of the opportunity table: verified record id + hyperlink."""
+    oid = canonical_id(opp15)
+    link_id = canonical_id(url_id) if url_id else oid
+    req = {"opportunity_id": oid, "opportunity_url": f"{ORIGIN}/lightning/r/Opportunity/{link_id}/view"}
+    if name:
+        req["expected_name"] = name
+    return req
+
+
+def run_team_fixture(name: str, tmp_path: Path, request: Dict[str, Any], *, employees=None, config: Optional[Dict[str, Any]] = None,
+                     scope: Optional[Dict[str, Any]] = None, opts: Optional[Dict[str, Any]] = None, collect: Optional[Dict[str, Any]] = None,
+                     page_url: Optional[str] = None) -> Dict[str, Any]:
+    """Run SFOppTeamExtract against a fixture in headless Chrome.
+
+    collect=None  -> extractOpportunityTeamOnPage (the opportunity page is already displayed; `page_url` is its URL)
+    collect={...} -> collectOpportunityTeam with a fixture navigation adapter ({"fail": "timeout"|"error"} optional);
+                     the result gains `_navigations`, the urls the adapter was asked to open.
+    """
+    html = (TEAM_FIXTURES / f"{name}.html").read_text(encoding="utf-8")
+    cfg = dict(config or {})
+    cfg["employees"] = TEAM_EMPLOYEES if employees is None else employees
+    options = {"pageOrigin": ORIGIN, "timing": TEAM_TIMING, "currentUrl": page_url or request.get("opportunity_url")}
+    options.update(opts or {})
+    args = {"request": request, "scope": scope if scope is not None else make_scope(), "config": cfg, "opts": options, "collect": collect}
+    args_json = json.dumps(args).replace("</", "<\\/")
+    runner = (
+        "(async () => { let out; try { const A = " + args_json + ";"
+        " if (!A.collect) { out = await SFOppTeamExtract.extractOpportunityTeamOnPage(A.request, A.scope, A.config, A.opts); }"
+        " else { const tpl = {}; document.querySelectorAll('template[data-fixture-url]').forEach((t) => { tpl[t.getAttribute('data-fixture-url')] = t.innerHTML; });"
+        "   const calls = []; let cur = null;"
+        "   const adapter = { navigate: async (u) => { calls.push(u); if (A.collect.fail === 'timeout') { const e = new Error('slow'); e.name = 'TimeoutError'; throw e; }"
+        "       if (A.collect.fail === 'error') throw new Error('boom'); cur = u; if (tpl[u]) document.body.innerHTML = tpl[u]; },"
+        "     document: () => document, currentUrl: () => cur };"
+        "   const o = { ...A.opts }; delete o.currentUrl;"
+        "   out = await SFOppTeamExtract.collectOpportunityTeam(A.request, A.scope, A.config, A.collect.noAdapter ? null : adapter, o); out._navigations = calls; }"
+        " out._record = SFOppTeamExtract.toMembershipRecord(out); }"
+        " catch (e) { out = { harness_error: String((e && e.stack) || e) }; }"
+        " document.body.setAttribute('data-sf-result', btoa(unescape(encodeURIComponent(JSON.stringify(out))))); })();"
+    )
+    injected = "".join("<script>" + (EXT / f).read_text(encoding="utf-8") + "</script>\n"
+                       for f in ("collection_scope.js", "opportunity_extract.js", "employee_match.js", "opportunity_team_extract.js"))
+    injected += "<script>" + runner + "</script>\n"
+    idx = html.rindex("</body>")
+    page = tmp_path / ("run_" + name + ".html")
+    page.write_text(html[:idx] + injected + html[idx:], encoding="utf-8")
+    proc = subprocess.run(
+        [NODE, str(CDP_RUNNER), CHROME_EXE, str(page), str(tmp_path / ("profile_" + name)), "90000"],
+        capture_output=True, text=True, timeout=120,
+    )
+    assert proc.returncode == 0 and proc.stdout, f"team extractor produced no result for {name}: {proc.stderr[-400:]}"
+    result = json.loads(base64.b64decode(proc.stdout.strip()).decode("utf-8"))
+    assert "harness_error" not in result, result["harness_error"]
+    return result
+
+
+# ----------------------------------------------------------------------------------------------- M5.3R Cadence
+CADENCE_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "cadence"
+
+
+def run_cadence_fixture(name: str, tmp_path: Path, scope: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    html = (CADENCE_FIXTURES / f"{name}.html").read_text(encoding="utf-8")
+    args = {"scope": scope if scope is not None else {"approvedOrigin": ORIGIN}, "config": {}}
+    args_json = json.dumps(args).replace("</", "<\\/")
+    runner = (
+        "(async () => { let out; try { const A = " + args_json + ";"
+        " const link = SFCadenceCollect.locateCadenceLink(document, A.scope, A.config);"
+        " const observed = SFCadenceCollect.observeCadenceFilters(document, A.config);"
+        " const requested = {ibm_cons_market:'CAN BU',offering_market:'Cybersecurity',relative_quarters:['NQ','NQ+1','NQ+2','NQ+3']};"
+        " const verification = SFCadenceCollect.verifyRequestedFilters(requested, observed);"
+        " const refreshed = SFCadenceCollect.verifyTableRefreshed(document, null, null);"
+        " out = {link:{ok:link.ok,reason:link.reason || null,label:link.label || null},observed,verification,refreshed}; }"
+        " catch (e) { out = {harness_error:String((e && e.stack) || e)}; }"
+        " document.body.setAttribute('data-sf-result', btoa(unescape(encodeURIComponent(JSON.stringify(out))))); })();"
+    )
+    injected = "<script>" + (EXT / "cadence_collect.js").read_text(encoding="utf-8") + "</script>\n"
+    injected += "<script>" + runner + "</script>\n"
+    idx = html.rindex("</body>")
+    page = tmp_path / ("cadence_" + name + ".html")
+    page.write_text(html[:idx] + injected + html[idx:], encoding="utf-8")
+    proc = subprocess.run(
+        [NODE, str(CDP_RUNNER), CHROME_EXE, str(page), str(tmp_path / ("cadence_profile_" + name)), "90000"],
+        capture_output=True, text=True, timeout=120,
+    )
+    assert proc.returncode == 0 and proc.stdout, f"Cadence fixture produced no result: {proc.stderr[-400:]}"
+    result = json.loads(base64.b64decode(proc.stdout.strip()).decode("utf-8"))
+    assert "harness_error" not in result, result["harness_error"]
+    return result

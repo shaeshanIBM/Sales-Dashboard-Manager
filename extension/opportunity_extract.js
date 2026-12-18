@@ -404,15 +404,21 @@
     return { accounts: [...map.values()], rowsWithoutAccountId: withoutId };
   }
 
-  // v2-payload shape understood by dashboard/config.parse_payload. Rows without a verified Salesforce opportunity
-  // record id are NOT sent (the dashboard identifies opportunities strictly by record id). No account_memberships yet.
-  function toPayloadV2(extraction) {
+  // v3-payload shape understood by dashboard/config.parse_payload (M5.1R). Rows without a verified Salesforce opportunity
+  // record id are NOT sent (the dashboard identifies opportunities strictly by record id). Membership is authoritative
+  // only from each opportunity's own Opportunity Team. This table extractor never reads it; `memberships` (optional) are
+  // the records built by SFOppTeamExtract.toMembershipRecord (M5.2R). An opportunity without a record stays UNVERIFIED in
+  // the dashboard (never inferred from the owner, the account or the list the row was found in). Records for
+  // opportunities that are not being sent are dropped.
+  function toPayload(extraction, memberships) {
     const sendable = extraction.rows.filter((r) => r.opportunity_id);
     const skipped = extraction.rows.length - sendable.length;
     const complete = extraction.complete && skipped === 0;
     const diag = extraction.diagnostics || { duplicates: 0, conflicts: [] };
+    const sendIds = new Set(sendable.map((r) => r.opportunity_id));
+    const records = (memberships || []).filter((m) => m && sendIds.has(m.opportunity_id));
     return {
-      schema_version: "2.0",
+      schema_version: "3.0",
       opportunities: sendable.map((r) => ({
         opportunity_id: r.opportunity_id,
         name: r.name,
@@ -427,12 +433,13 @@
         next_step: r.next_step,
         legacy_id: r.legacy_id,
         probability: r.probability,
+        collection_periods: r.collection_periods || [],
         opportunity_url: r.opportunity_url,
         account_url: r.account_url,
         extraction_warnings: r.warnings,
       })),
       products: [],
-      account_memberships: [],
+      opportunity_memberships: records,
       metadata: {
         collection_scope: extraction.scope ? extraction.scope.listName : "unknown",
         completion_status: complete ? "completed" : "partial",
@@ -442,6 +449,8 @@
           rows_read: extraction.rows.length,
           rows_sent: sendable.length,
           rows_without_record_id: skipped,
+          membership_records_sent: records.length,
+          membership_records_dropped: (memberships || []).length - records.length,
           expected_count: extraction.expected_count,
           duplicates_dropped: diag.duplicates,
           conflicts: diag.conflicts,
@@ -848,7 +857,13 @@
     createCollector,
     assessCompleteness,
     groupAccounts,
-    toPayloadV2,
+    toPayload,
     extractOpportunityTable,
+    // DOM helpers re-used by extension/opportunity_team_extract.js (M5.2R)
+    makeDom,
+    findScroller,
+    readPagination,
+    sleep,
+    HEADING_SEL,
   };
 });

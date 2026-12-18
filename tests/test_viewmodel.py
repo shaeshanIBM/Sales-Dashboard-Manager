@@ -17,16 +17,19 @@ from minifix import A, B, make_ds, make_opps
 
 TOTAL, SEC = AmountBasis.TOTAL, AmountBasis.SECURITY
 
-# Baseline from scripts/verify_metrics.py (FY2027, Total basis, synthetic seed 42)
+# REVISED deterministic baseline (M5.1R): FY2027, Total basis, synthetic seed 42.
+# Membership is now opportunity-level (Opportunity Team). The 125 opportunities, their amounts, stages,
+# dates and products are unchanged from M4; only who is a verified member of each opportunity changed,
+# so per-employee and Entire Team figures are re-baselined (see MILESTONE_5_HANDOFF.md).
 BASELINE = {
-    "emp_01": dict(opps=16, accounts=5, open=24_639_720, qualified=18_686_720, won=2_611_800, target=10_000_000),
-    "emp_02": dict(opps=27, accounts=7, open=23_606_280, qualified=21_332_280, won=8_303_150, target=8_000_000),
-    "emp_03": dict(opps=28, accounts=6, open=19_717_200, qualified=10_795_200, won=11_413_650, target=8_000_000),
-    "emp_04": dict(opps=19, accounts=6, open=12_951_000, qualified=8_696_000, won=2_748_950, target=8_000_000),
-    "emp_05": dict(opps=19, accounts=5, open=15_336_000, qualified=12_177_000, won=2_669_150, target=None),
-    TEAM_ENTITY_ID: dict(opps=83, accounts=21, open=71_482_800, qualified=57_144_800, won=22_584_600, target=40_000_000),
+    "emp_01": dict(opps=15, accounts=7, open=24_760_720, qualified=18_807_720, won=0, target=10_000_000),
+    "emp_02": dict(opps=19, accounts=8, open=15_365_280, qualified=13_091_280, won=3_604_150, target=8_000_000),
+    "emp_03": dict(opps=27, accounts=11, open=20_524_000, qualified=10_717_000, won=10_054_450, target=8_000_000),
+    "emp_04": dict(opps=18, accounts=9, open=13_284_000, qualified=9_029_000, won=3_981_150, target=8_000_000),
+    "emp_05": dict(opps=16, accounts=7, open=11_062_000, qualified=7_903_000, won=4_994_150, target=None),
+    TEAM_ENTITY_ID: dict(opps=69, accounts=21, open=58_031_600, qualified=43_693_600, won=18_613_600, target=40_000_000),
 }
-TEAM_QUARTERS = {"Q1": 18_419_200, "Q2": 23_789_600, "Q3": 19_147_000, "Q4": 10_127_000}
+TEAM_QUARTERS = {"Q1": 15_173_000, "Q2": 20_723_600, "Q3": 14_332_000, "Q4": 7_803_000}
 
 
 # --------------------------------------------------------------------------- six views
@@ -84,9 +87,9 @@ def test_view_metrics_equal_milestone3_engine(sample_ds, view_id):
 def test_entire_team_is_deduplicated_not_summed(sample_ds):
     result = vm.comparison(sample_ds, TOTAL)
     indiv = sum(m.open_pipeline for m in result.employee_metrics)
-    assert round(indiv, 2) == 96_250_200
-    assert result.team_metrics.open_pipeline == 71_482_800
-    assert round(indiv - result.team_metrics.open_pipeline, 2) == 24_767_400
+    assert round(indiv, 2) == 84_996_000
+    assert result.team_metrics.open_pipeline == 58_031_600
+    assert round(indiv - result.team_metrics.open_pipeline, 2) == 26_964_400
     team_ids = [o.opportunity_id for o in vm.scope_for_view(sample_ds, TEAM_ENTITY_ID)]
     assert len(team_ids) == len(set(team_ids))
     assert sum(m.opportunity_count for m in result.employee_metrics) > result.team_metrics.opportunity_count
@@ -486,7 +489,7 @@ def test_partial_collection_flagged_and_failed_status(sample_ds):
 
 def test_unverified_memberships_are_not_attributed_to_employees(sample_ds):
     cq = vm.collection_quality(sample_ds)
-    assert cq.unverified_opportunities == 20
+    assert cq.unverified_opportunities == 27  # 10 unverified + 6 denied + 6 parse + 5 timeout (M5.1R opportunity-level mix; was 20)
     in_views = {o.opportunity_id for e in sample_ds.employee_ids for o in vm.scope_for_view(sample_ds, e)}
     unverified = {o.opportunity_id for o in sample_ds.opportunities if not o.verification_status.is_verified}
     assert unverified and not (unverified & in_views)

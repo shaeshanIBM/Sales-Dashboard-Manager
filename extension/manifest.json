@@ -1,12 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "Salesforce to Dashboard",
+  "name": "Cadence Collection Manager",
   "version": "0.3",
-  "description": "Reads the opportunities table (and each opportunity's product lines) from Salesforce and sends it to the local dashboard.",
+  "description": "Read-only Cadence configuration verification and locally persisted collection status.",
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": [
-    "https://*.salesforce.com/*",
-    "https://*.force.com/*",
     "http://127.0.0.1:8502/*"
   ],
   "background": { "service_worker": "background.js" },

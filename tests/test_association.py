@@ -1,19 +1,24 @@
-"""Tests for employee opportunity association, filtering, and deduplication (Milestone 2).
+"""Tests for employee opportunity association, filtering, and deduplication (Milestone 2, revised in M5.1R
+for opportunity-level Opportunity Team membership).
 
 All test data uses fictional names and synthetic identifiers.
 """
 import pytest
 from dashboard.association import (
-    associate_opportunities,
+    accounts_from_opportunities,
+    apply_opportunity_memberships,
     deduplicate_accounts,
     deduplicate_opportunities,
+    deduplicate_opportunity_memberships,
     filter_by_employee,
     filter_entire_team,
 )
 from dashboard.models import (
-    AccountMembership,
+    MEMBERSHIP_SOURCE_OPPORTUNITY_TEAM,
+    AccountRecord,
     MembershipVerificationStatus,
     Opportunity,
+    OpportunityMembership,
     ProductLine,
 )
 
@@ -88,79 +93,87 @@ def test_deterministic_deduplication_1_75_million():
     assert total_team == 1750000.0
 
 
-def test_associate_opportunities_with_account_membership():
-    acct1 = AccountMembership(
-        account_id="001_01",
-        account_name="Acme Corp",
-        matched_employee_ids=["emp_01", "emp_02"],
-        verification_status=MembershipVerificationStatus.VERIFIED_MATCHED,
-    )
-    acct2 = AccountMembership(
-        account_id="001_02",
-        account_name="Globex Inc",
-        matched_employee_ids=[],
-        verification_status=MembershipVerificationStatus.VERIFIED_NO_MATCH,
-    )
-    memberships = {"001_01": acct1, "001_02": acct2}
+def _team(oid, names=(), ids=(), status=MembershipVerificationStatus.VERIFIED_MATCHED, source=MEMBERSHIP_SOURCE_OPPORTUNITY_TEAM):
+    return OpportunityMembership(opportunity_id=oid, raw_member_names=list(names), matched_employee_ids=list(ids),
+                                 verification_status=status, extracted_at="2027-01-15T12:00:00Z", source=source)
 
-    opp1 = Opportunity(
-        opportunity_id="006_01",
-        name="Acme Deal 1",
-        account_id="001_01",
-        account_name="Acme Corp",
-        original_amount=100000.0,
-    )
-    opp2 = Opportunity(
-        opportunity_id="006_02",
-        name="Globex Deal 1",
-        account_id="001_02",
-        account_name="Globex Inc",
-        original_amount=50000.0,
-    )
-    opp3 = Opportunity(
-        opportunity_id="006_03",
-        name="Unverified Account Deal",
-        account_id="001_99",  # Not in memberships
-        account_name="Unknown Corp",
-        original_amount=20000.0,
-    )
 
-    associated = associate_opportunities([opp1, opp2, opp3], memberships)
+def test_apply_opportunity_memberships_uses_each_opportunitys_own_team():
+    """Membership is matched by opportunity record ID only (REVISED in M5.1R: was account-level inheritance)."""
+    opp1 = Opportunity(opportunity_id="006_01", name="Acme Deal 1", account_id="001_01", account_name="Acme Corp", original_amount=100000.0)
+    opp2 = Opportunity(opportunity_id="006_02", name="Acme Deal 2", account_id="001_01", account_name="Acme Corp", original_amount=50000.0)
+    opp3 = Opportunity(opportunity_id="006_03", name="Acme Deal 3", account_id="001_01", account_name="Acme Corp", original_amount=20000.0)
+    opp4 = Opportunity(opportunity_id="006_04", name="No team record", account_id="001_01", account_name="Acme Corp", original_amount=10000.0)
+    memberships = {
+        "006_01": _team("006_01", ids=["emp_01", "emp_02"]),
+        "006_02": _team("006_02", ids=[], status=MembershipVerificationStatus.VERIFIED_NO_MATCH),
+        "006_03": _team("006_03", ids=["emp_02"]),
+    }
+    out = apply_opportunity_memberships([opp1, opp2, opp3, opp4], memberships)
 
-    # Opp 1 inherits matched employees and verified matched status
-    assert associated[0].matched_employee_ids == ["emp_01", "emp_02"]
-    assert associated[0].verification_status == MembershipVerificationStatus.VERIFIED_MATCHED
+    assert out[0].matched_employee_ids == ["emp_01", "emp_02"] and out[0].verification_status == MembershipVerificationStatus.VERIFIED_MATCHED
+    assert out[1].matched_employee_ids == [] and out[1].verification_status == MembershipVerificationStatus.VERIFIED_NO_MATCH
+    assert out[2].matched_employee_ids == ["emp_02"]                       # same account, different team
+    assert out[3].matched_employee_ids == [] and out[3].verification_status == MembershipVerificationStatus.UNVERIFIED
+    assert all(o.membership_source == MEMBERSHIP_SOURCE_OPPORTUNITY_TEAM for o in out[:3])
+    assert out[3].membership_source is None
 
-    # Opp 2 inherits empty employees and verified no match status
-    assert associated[1].matched_employee_ids == []
-    assert associated[1].verification_status == MembershipVerificationStatus.VERIFIED_NO_MATCH
 
-    # Opp 3 is marked unverified
-    assert associated[2].matched_employee_ids == []
-    assert associated[2].verification_status == MembershipVerificationStatus.UNVERIFIED
+def test_a_verified_sibling_never_verifies_another_opportunity_on_the_same_account():
+    verified = Opportunity(opportunity_id="006_01", name="V", account_id="001_01", account_name="Acme")
+    sibling = Opportunity(opportunity_id="006_02", name="S", account_id="001_01", account_name="Acme")
+    out = apply_opportunity_memberships([verified, sibling], {"006_01": _team("006_01", ids=["emp_01"])})
+    assert filter_by_employee(out, "emp_01") == [out[0]]
+    assert out[1].verification_status == MembershipVerificationStatus.UNVERIFIED
+
+
+def test_membership_from_another_source_never_verifies():
+    opp = Opportunity(opportunity_id="006_01", name="Deal", account_id="001_01", account_name="Acme")
+    out = apply_opportunity_memberships([opp], {"006_01": _team("006_01", ids=["emp_01"], source="account_team")})
+    assert out[0].matched_employee_ids == [] and out[0].verification_status == MembershipVerificationStatus.UNVERIFIED
+    assert filter_by_employee(out, "emp_01") == []
+
+
+def test_unverified_record_cannot_grant_employee_ids():
+    opp = Opportunity(opportunity_id="006_01", name="Deal", account_id="001_01", account_name="Acme")
+    out = apply_opportunity_memberships([opp], {"006_01": _team("006_01", ids=["emp_01"], status=MembershipVerificationStatus.TIMEOUT)})
+    assert out[0].matched_employee_ids == [] and out[0].verification_status == MembershipVerificationStatus.TIMEOUT
+
+
+def test_explicit_error_states_survive_without_a_membership_record():
+    opp = Opportunity(opportunity_id="006_01", name="Deal", account_id="001_01", account_name="Acme",
+                      verification_status=MembershipVerificationStatus.ACCESS_DENIED,
+                      matched_employee_ids=["emp_99"])
+    out = apply_opportunity_memberships([opp], {})
+    assert out[0].verification_status == MembershipVerificationStatus.ACCESS_DENIED and out[0].matched_employee_ids == []
 
 
 def test_opportunity_owner_alone_does_not_establish_inclusion():
-    """Rule 5: Opportunity ownership alone does not establish inclusion."""
-    acct = AccountMembership(
-        account_id="001_01",
-        account_name="Initech",
-        matched_employee_ids=["emp_02"],  # Emp 02 is on Account Team
-        verification_status=MembershipVerificationStatus.VERIFIED_MATCHED,
-    )
+    """Owner is not a team member: only the Opportunity Team grants inclusion."""
     opp = Opportunity(
         opportunity_id="006_01",
         name="Initech Expansion",
         account_id="001_01",
         account_name="Initech",
-        owner="Emp 01 Display Name",  # Emp 01 owns the opportunity in Salesforce, but is NOT on Account Team
+        owner="Emp 01 Display Name",  # Emp 01 owns the opportunity but is NOT on its Opportunity Team
         original_amount=50000.0,
     )
-    associated = associate_opportunities([opp], {"001_01": acct})
+    associated = apply_opportunity_memberships([opp], {"006_01": _team("006_01", ids=["emp_02"])})
 
-    # Only emp_02 sees it, NOT emp_01
     assert filter_by_employee(associated, "emp_01") == []
     assert len(filter_by_employee(associated, "emp_02")) == 1
+
+
+def test_deduplicate_opportunity_memberships_merges_by_opportunity_id():
+    merged, conflicts = deduplicate_opportunity_memberships([
+        _team("006_01", names=["A"], ids=["emp_01"]),
+        _team("006_01", names=["B"], ids=["emp_02"]),
+        _team("006_02", status=MembershipVerificationStatus.TIMEOUT),
+        _team("006_02", ids=["emp_01"]),                       # a later verified record wins over a timeout
+    ])
+    assert merged["006_01"].matched_employee_ids == ["emp_01", "emp_02"]
+    assert merged["006_02"].verification_status == MembershipVerificationStatus.VERIFIED_MATCHED
+    assert [c["type"] for c in conflicts] == ["membership_status_conflict"]
 
 
 def test_deduplicate_opportunities_preserves_associations():
@@ -218,24 +231,16 @@ def test_deduplicate_opportunities_flags_conflicts():
 
 
 def test_deduplicate_accounts_identical_names_different_ids():
-    """Two different accounts may have identical display names."""
-    acct1 = AccountMembership(
-        account_id="001_AAA",
-        account_name="IBM Corp",
-        matched_employee_ids=["emp_01"],
-        verification_status=MembershipVerificationStatus.VERIFIED_MATCHED,
-    )
-    acct2 = AccountMembership(
-        account_id="001_BBB",
-        account_name="IBM Corp",  # Identical display name, different account_id
-        matched_employee_ids=["emp_02"],
-        verification_status=MembershipVerificationStatus.VERIFIED_MATCHED,
-    )
+    """Accounts are metadata only; two accounts may share a display name."""
+    deduped, conflicts = deduplicate_accounts([AccountRecord("001_AAA", "IBM Corp"), AccountRecord("001_BBB", "IBM Corp"),
+                                               AccountRecord("001_AAA", "IBM Corp")])
+    assert set(deduped) == {"001_AAA", "001_BBB"} and conflicts == []
 
-    deduped, conflicts = deduplicate_accounts([acct1, acct2])
-    assert len(deduped) == 2
-    assert "001_AAA" in deduped
-    assert "001_BBB" in deduped
+
+def test_accounts_are_derived_from_opportunities_not_membership():
+    opps = [Opportunity("006_1", "a", "001_X", "Same Name"), Opportunity("006_2", "b", "001_X", "Same Name"),
+            Opportunity("006_3", "c", "001_Y", "Same Name")]
+    assert sorted(a.account_id for a in accounts_from_opportunities(opps)) == ["001_X", "001_Y"]
 
 
 def test_distinguish_unverified_from_verified_unrelated():

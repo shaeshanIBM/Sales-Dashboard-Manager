@@ -61,7 +61,7 @@ def test_employee_export_for_sample_does_not_embed_other_sample_employees(sample
     html = make(sample_ds, SCOPE_EMPLOYEE, "emp_02", html=True)
     p = payload_of(html)
     scope_ids = {o.opportunity_id for o in vm.scope_for_view(sample_ds, "emp_02")}
-    assert {r["id"] for r in p["rows"]} == scope_ids and len(scope_ids) == 30      # all close years; 27 of them in FY2027
+    assert {r["id"] for r in p["rows"]} == scope_ids and len(scope_ids) == 23      # all close years; 19 of them in FY2027 (M5.1R baseline)
     # Opportunity Owner is a field of an in-scope opportunity (the original dashboard shows and filters on it), so another
     # employee's name may legitimately appear there. It must not appear anywhere else (membership, views, targets, meta).
     stripped = dict(p, rows=[{k: v for k, v in r.items() if k != "o"} for r in p["rows"]])
@@ -104,8 +104,8 @@ def test_team_export_is_deduplicated_and_labelled_confidential():
 
 def test_team_export_excludes_unverified_memberships(sample_ds):
     p = make(sample_ds, SCOPE_TEAM, TEAM_ENTITY_ID)
-    assert len(p["rows"]) == len(vm.scope_for_view(sample_ds, TEAM_ENTITY_ID)) == 95      # all close years
-    assert sum(1 for r in p["rows"] if r["y"] == 2027) == 83
+    assert len(p["rows"]) == len(vm.scope_for_view(sample_ds, TEAM_ENTITY_ID)) == 78      # all close years
+    assert sum(1 for r in p["rows"] if r["y"] == 2027) == 69
     unverified = {o.opportunity_id for o in sample_ds.opportunities if not o.verification_status.is_verified}
     assert unverified and not ({r["id"] for r in p["rows"]} & unverified)
 

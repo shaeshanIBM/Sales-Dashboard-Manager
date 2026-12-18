@@ -1,7 +1,8 @@
 """Configuration loading and payload normalization module.
 
-Handles loading and validation of employee and target configurations,
-and safely parses both legacy (v1) and versioned (v2) payloads.
+Handles loading and validation of employee and target configurations, and parses the
+current (3.0, opportunity-level membership) payload. Legacy payloads (1.0 and the
+account-level 2.0) load as opportunity data only and never grant employee membership.
 """
 from __future__ import annotations
 
@@ -9,17 +10,25 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-from dashboard.association import associate_opportunities, deduplicate_accounts, deduplicate_opportunities
+from dashboard.association import (
+    apply_opportunity_memberships,
+    deduplicate_opportunities,
+    deduplicate_opportunity_memberships,
+)
 from dashboard.membership import EmployeeMatcher
 from dashboard.models import (
-    AccountMembership,
+    MEMBERSHIP_SOURCE_OPPORTUNITY_TEAM,
+    PAYLOAD_SCHEMA_VERSION,
+    CadenceCollectionScope,
     CollectionMetadata,
     Employee,
     EmployeeRole,
     MembershipVerificationStatus,
     Opportunity,
+    OpportunityMembership,
     ProductLine,
     TargetConfig,
+    normalize_relative_quarter,
 )
 
 DEFAULT_CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
@@ -243,103 +252,172 @@ def save_target_config(
     p.write_text(json.dumps(out, indent=2), encoding="utf-8")
 
 
+def _parse_membership_status(raw: Any) -> Tuple[MembershipVerificationStatus, Optional[str]]:
+    """Return (status, diagnostic). A missing or unknown status is UNVERIFIED, never assumed verified."""
+    if isinstance(raw, MembershipVerificationStatus):
+        return raw, None
+    if not raw:
+        return MembershipVerificationStatus.UNVERIFIED, "Membership record has no verification status."
+    try:
+        return MembershipVerificationStatus(str(raw)), None
+    except ValueError:
+        return MembershipVerificationStatus.UNVERIFIED, f"Unknown verification status '{raw}'."
+
+
+def _resolve_membership_record(
+    rec: Dict[str, Any],
+    matcher: Optional[EmployeeMatcher],
+) -> Optional[OpportunityMembership]:
+    """Build a validated OpportunityMembership from one payload record.
+
+    Local matching is authoritative when the raw Opportunity Team names are present: the configured
+    employees are re-derived from those names with `EmployeeMatcher`, so a payload can never grant
+    membership by simply listing employee ids. Contradictory claims become PARSING_ERROR.
+    A record whose source is not the Opportunity Team never grants or verifies membership.
+    """
+    oid = rec.get("opportunity_id") or ""
+    if not oid or not isinstance(oid, str):
+        return None
+
+    notes: List[str] = []
+    status, note = _parse_membership_status(rec.get("verification_status"))
+    if note:
+        notes.append(note)
+
+    source = str(rec.get("source") or "")
+    names = [str(n) for n in (rec.get("raw_member_names") or [])]
+    ids = [str(i) for i in (rec.get("matched_employee_ids") or [])]
+
+    if source != MEMBERSHIP_SOURCE_OPPORTUNITY_TEAM:
+        if status.is_verified:
+            notes.append(f"Membership source '{source or 'missing'}' is not the Opportunity Team; not accepted as verified.")
+        status, ids = MembershipVerificationStatus.UNVERIFIED, []
+    elif status.is_verified:
+        if matcher is not None and names:
+            ids = matcher.match_employee_ids(names)           # evidence available: derive locally
+            derived = MembershipVerificationStatus.VERIFIED_MATCHED if ids else MembershipVerificationStatus.VERIFIED_NO_MATCH
+            if derived != status:
+                notes.append(f"Verification status re-derived from raw Opportunity Team names: {status.value} -> {derived.value}.")
+            status = derived
+        else:
+            if matcher is not None:
+                unknown = [i for i in ids if matcher.get_employee_by_id(i) is None]
+                if unknown:
+                    notes.append(f"Ignored unconfigured employee id(s): {', '.join(sorted(unknown))}.")
+                ids = [i for i in ids if i not in unknown]
+            contradiction = (
+                (status == MembershipVerificationStatus.VERIFIED_MATCHED and not ids)
+                or (status == MembershipVerificationStatus.VERIFIED_NO_MATCH and ids)
+                or (status == MembershipVerificationStatus.VERIFIED_EMPTY and (ids or names))
+            )
+            if contradiction:
+                notes.append(f"Contradictory membership claim ({status.value}); treated as a parsing error.")
+                status, ids = MembershipVerificationStatus.PARSING_ERROR, []
+    else:
+        ids = []  # an unverified/error record can never grant membership
+
+    roles_raw = rec.get("member_roles")
+    roles = {k: str(v) for k, v in roles_raw.items() if k in ids and v} if isinstance(roles_raw, dict) else {}
+
+    prior = rec.get("diagnostics")
+    return OpportunityMembership(
+        opportunity_id=oid,
+        raw_member_names=names,
+        matched_employee_ids=ids,
+        verification_status=status,
+        extracted_at=rec.get("extracted_at"),
+        source=source,
+        member_roles=roles,
+        account_id=rec.get("account_id"),
+        account_name=rec.get("account_name"),
+        diagnostics=" ".join(([str(prior)] if prior else []) + notes) or None,
+    )
+
+
+def _number(value: Any) -> float:
+    try:
+        return float(str(value).replace(",", "").replace("$", ""))
+    except (ValueError, TypeError):
+        return 0.0
+
+
 def parse_payload(
     payload: Any,
     matcher: Optional[EmployeeMatcher] = None,
-) -> Tuple[List[Opportunity], List[ProductLine], List[AccountMembership], CollectionMetadata]:
-    """Parse a raw JSON payload (either legacy v1 or versioned v2) into validated domain models.
+) -> Tuple[List[Opportunity], List[ProductLine], List[OpportunityMembership], CollectionMetadata]:
+    """Parse a raw JSON payload into validated domain models.
 
-    Legacy payload:
-        {"opportunities": [...], "products": [...]} or [...]
-        - Sets verification_status = LEGACY_UNAVAILABLE
-        - Does NOT automatically assign opportunities to employees without Account Team info.
+    Schema 3.0 (current) - opportunity-level membership from the Opportunity Team:
+        {"schema_version": "3.0", "opportunities": [...], "products": [...],
+         "opportunity_memberships": [{"opportunity_id", "raw_member_names", "matched_employee_ids",
+                                      "verification_status", "extracted_at", "source": "opportunity_team",
+                                      "member_roles"?}], "metadata": {..., "cadence_scope": {...}}}
+        An opportunity is employee-associated only through its own verified membership record.
 
-    Versioned payload:
-        {"schema_version": "2.0", "opportunities": [...], "products": [...], "account_memberships": [...], "metadata": {...}}
-        - Performs Account Team membership matching and association.
+    Legacy payloads (1.0 plain list/dict, 2.0 account-level, or any unknown version):
+        - every opportunity is LEGACY_UNAVAILABLE with no employee association;
+        - `account_memberships` and any per-opportunity membership fields are ignored, because Account
+          Team membership is not Opportunity Team membership. Fresh opportunity-level verification is required.
+
+    Returns (opportunities, products, deduplicated opportunity memberships, metadata).
     """
     if isinstance(payload, str):
         payload = json.loads(payload)
 
-    # Detect legacy payload format
+    mem_raw_list: List[Any] = []
+    legacy_account_records = 0
     if isinstance(payload, list):
-        opp_raw_list = payload
-        prod_raw_list = []
-        acct_raw_list = []
-        meta_dict = {"schema_version": "1.0", "completion_status": "legacy"}
+        schema = "1.0"
+        opp_raw_list, prod_raw_list = payload, []
+        meta_dict: Dict[str, Any] = {"completion_status": "legacy"}
     elif isinstance(payload, dict):
+        opp_raw_list = payload.get("opportunities", [])
+        prod_raw_list = payload.get("products", [])
         if "schema_version" in payload:
-            opp_raw_list = payload.get("opportunities", [])
-            prod_raw_list = payload.get("products", [])
-            acct_raw_list = payload.get("account_memberships", [])
-            meta_dict = payload.get("metadata", {})
-            meta_dict["schema_version"] = payload["schema_version"]
+            schema = str(payload["schema_version"])
+            meta_dict = dict(payload.get("metadata") or {})
+            if schema == PAYLOAD_SCHEMA_VERSION:
+                mem_raw_list = payload.get("opportunity_memberships") or []
+            else:
+                legacy_account_records = len(payload.get("account_memberships") or [])
         else:
-            opp_raw_list = payload.get("opportunities", [])
-            prod_raw_list = payload.get("products", [])
-            acct_raw_list = []
-            meta_dict = {"schema_version": "1.0", "completion_status": "legacy"}
+            schema = "1.0"
+            meta_dict = {"completion_status": "legacy"}
     else:
-        opp_raw_list = []
-        prod_raw_list = []
-        acct_raw_list = []
-        meta_dict = {"schema_version": "unknown", "completion_status": "empty"}
+        schema, opp_raw_list, prod_raw_list = "unknown", [], []
+        meta_dict = {"completion_status": "empty"}
+
+    is_current = schema == PAYLOAD_SCHEMA_VERSION
+    diagnostics = dict(meta_dict.get("diagnostics") or {})
+    if not is_current:
+        diagnostics["legacy_membership_rejected"] = True
+        diagnostics["legacy_schema_version"] = schema
+        diagnostics["legacy_account_membership_records_ignored"] = legacy_account_records
+
+    cadence_scope: Optional[CadenceCollectionScope] = None
+    if is_current and meta_dict.get("cadence_scope") is not None:
+        cadence_scope = CadenceCollectionScope.from_dict(meta_dict["cadence_scope"])
 
     metadata = CollectionMetadata(
-        schema_version=meta_dict.get("schema_version", "1.0"),
+        schema_version=schema,
         collected_at=meta_dict.get("collected_at"),
-        collection_scope=meta_dict.get("collection_scope", "all_opportunities"),
+        collection_scope=meta_dict.get("collection_scope", "unspecified"),
         completion_status=meta_dict.get("completion_status", "completed"),
-        diagnostics=meta_dict.get("diagnostics", {}),
+        diagnostics=diagnostics,
+        cadence_scope=cadence_scope,
     )
 
-    # Parse Account Memberships
-    account_memberships: List[AccountMembership] = []
-    for acct_data in acct_raw_list:
-        aid = acct_data.get("account_id") or acct_data.get("Id") or ""
-        aname = acct_data.get("account_name") or acct_data.get("Name") or "(unknown)"
-        raw_members = acct_data.get("raw_member_names") or acct_data.get("members") or []
-        matched_ids = acct_data.get("matched_employee_ids") or []
+    # Opportunity Team memberships (schema 3.0 only), merged by opportunity record ID
+    resolved = [m for m in (_resolve_membership_record(r, matcher) for r in mem_raw_list if isinstance(r, dict)) if m]
+    memberships_map, _membership_conflicts = deduplicate_opportunity_memberships(resolved)
 
-        # If matcher provided and matched_ids empty, match from raw names
-        if matcher and raw_members and not matched_ids:
-            matched_ids = matcher.match_employee_ids(raw_members)
-
-        v_status = acct_data.get("verification_status")
-        if not v_status:
-            if matched_ids:
-                v_status = MembershipVerificationStatus.VERIFIED_MATCHED
-            elif raw_members:
-                v_status = MembershipVerificationStatus.VERIFIED_NO_MATCH
-            else:
-                v_status = MembershipVerificationStatus.VERIFIED_EMPTY
-
-        acct_obj = AccountMembership(
-            account_id=aid,
-            account_name=aname,
-            raw_member_names=raw_members,
-            matched_employee_ids=matched_ids,
-            verification_status=v_status,
-            extracted_at=acct_data.get("extracted_at"),
-            diagnostics=acct_data.get("diagnostics"),
-        )
-        account_memberships.append(acct_obj)
-
-    # Deduplicate accounts by account_id
-    deduped_accts_map, acct_conflicts = deduplicate_accounts(account_memberships)
-
-    # Parse Products
+    # Products
     products: List[ProductLine] = []
     products_by_opp: Dict[str, List[ProductLine]] = {}
     for p_data in prod_raw_list:
         p_opp_id = p_data.get("opportunity_id") or p_data.get("_oppId") or ""
         p_name = p_data.get("product_name") or p_data.get("Product") or p_data.get("Name") or ""
-        p_amt = p_data.get("original_amount") or p_data.get("Estimated Total") or p_data.get("Amount") or 0.0
-        try:
-            p_amt = float(str(p_amt).replace(",", "").replace("$", ""))
-        except (ValueError, TypeError):
-            p_amt = 0.0
-
+        p_amt = _number(p_data.get("original_amount") or p_data.get("Estimated Total") or p_data.get("Amount") or 0.0)
         p_obj = ProductLine(
             opportunity_id=p_opp_id,
             product_name=str(p_name),
@@ -353,10 +431,8 @@ def parse_payload(
         if p_opp_id:
             products_by_opp.setdefault(p_opp_id, []).append(p_obj)
 
-    # Parse Opportunities
+    # Opportunities
     opportunities: List[Opportunity] = []
-    is_legacy = (metadata.schema_version == "1.0")
-
     for opp_data in opp_raw_list:
         oid = (
             opp_data.get("opportunity_id")
@@ -370,18 +446,7 @@ def parse_payload(
         aname = opp_data.get("account_name") or opp_data.get("Account Name") or opp_data.get("Account") or "(unknown)"
         owner = opp_data.get("owner") or opp_data.get("Opportunity Owner") or opp_data.get("Owner Full Name") or ""
         stage = opp_data.get("stage") or opp_data.get("Stage") or ""
-        amt = opp_data.get("original_amount") or opp_data.get("Amount") or 0.0
-        try:
-            amt = float(str(amt).replace(",", "").replace("$", ""))
-        except (ValueError, TypeError):
-            amt = 0.0
-
-        if is_legacy:
-            status = MembershipVerificationStatus.LEGACY_UNAVAILABLE
-            matched_emp_ids = []
-        else:
-            status = opp_data.get("verification_status", MembershipVerificationStatus.UNVERIFIED)
-            matched_emp_ids = opp_data.get("matched_employee_ids", [])
+        amt = _number(opp_data.get("original_amount") or opp_data.get("Amount") or 0.0)
 
         prob_raw = opp_data.get("probability") or opp_data.get("Probability (%)") or opp_data.get("Probability")
         prob_val: Optional[float] = None
@@ -391,7 +456,11 @@ def parse_payload(
             except (ValueError, TypeError):
                 prob_val = None
 
-        opp_obj = Opportunity(
+        # Membership is never read from the opportunity record itself: only the Opportunity Team
+        # membership list (or the legacy/unverified default) decides it.
+        periods = [p for p in (normalize_relative_quarter(x) for x in (opp_data.get("collection_periods") or [])) if p]
+
+        opportunities.append(Opportunity(
             opportunity_id=str(oid),
             name=str(oname),
             account_id=str(aid),
@@ -405,20 +474,18 @@ def parse_payload(
             next_step=opp_data.get("next_step") or opp_data.get("Next Step"),
             legacy_id=opp_data.get("legacy_id") or opp_data.get("Opportunity Legacy Id"),
             probability=prob_val,
-            matched_employee_ids=matched_emp_ids,
-            verification_status=status,
+            matched_employee_ids=[],
+            verification_status=(MembershipVerificationStatus.UNVERIFIED if is_current
+                                else MembershipVerificationStatus.LEGACY_UNAVAILABLE),
             product_extraction_status=opp_data.get("product_extraction_status", "pending"),
             products=products_by_opp.get(str(oid), []),
             is_sample_data=bool(opp_data.get("is_sample_data", False)),
             raw_attributes=opp_data,
-        )
-        opportunities.append(opp_obj)
+            collection_periods=periods,
+        ))
 
-    # Associate with Account Memberships if accounts exist
-    if deduped_accts_map:
-        opportunities = associate_opportunities(opportunities, deduped_accts_map)
+    if is_current:
+        opportunities = apply_opportunity_memberships(opportunities, memberships_map)
 
-    # Deduplicate opportunities
-    deduped_opps, opp_conflicts = deduplicate_opportunities(opportunities)
-
-    return deduped_opps, products, list(deduped_accts_map.values()), metadata
+    deduped_opps, _opp_conflicts = deduplicate_opportunities(opportunities)
+    return deduped_opps, products, list(memberships_map.values()), metadata

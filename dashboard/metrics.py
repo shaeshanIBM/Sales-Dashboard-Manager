@@ -15,11 +15,12 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from dashboard.association import filter_by_employee, filter_entire_team
 from dashboard.models import (
-    AccountMembership,
+    CadenceCollectionScope,
     Employee,
     MembershipVerificationStatus,
     Opportunity,
     ProductLine,
+    ScopeVerificationStatus,
     TargetConfig,
 )
 
@@ -208,7 +209,7 @@ def calculate_product_totals(
         }
 
     for p in opp.products:
-        p_amt = Decimal(str(p.cad_amount if p.cad_amount is not None else (p.original_amount if p.original_currency.upper() == "CAD" else 0.0)))
+        p_amt = Decimal(str(p.cad_amount if p.cad_amount is not None else (p.original_amount if (p.original_currency or "").upper() == "CAD" else 0.0)))
         all_prod_sum += p_amt
 
         is_sec = (p.product_name.strip().lower() in sec_names) or (p.raw_attributes.get("is_security") is True)
@@ -555,7 +556,7 @@ class EmployeeMetrics:
     # Official Quota vs Associated Proxy
     verified_credited_sales: Optional[float] = None
     official_quota_attainment: Optional[float] = None
-    official_quota_attainment_reason: str = "Credited sales unverified from Account Team membership alone"
+    official_quota_attainment_reason: str = "Credited sales unverified from Opportunity Team membership alone"
     associated_closed_won_proxy: Optional[float] = None
 
     # Quarterly performance breakdown (Q1-Q4)
@@ -730,7 +731,7 @@ def calculate_scope_metrics(
         attainment_reason = "Verified credited sales available"
     else:
         official_attainment = None
-        attainment_reason = "Account Team membership alone is insufficient to establish official credited sales revenue"
+        attainment_reason = "Opportunity Team membership alone is insufficient to establish official credited sales revenue"
 
     closed_won_proxy = calculate_associated_closed_won_proxy(won_val, annual_quota)
 
@@ -931,13 +932,17 @@ def calculate_team_comparison(
 
 def calculate_data_quality(
     opportunities: Iterable[Opportunity],
-    account_memberships: Optional[List[AccountMembership]] = None,
     target_configs: Optional[Dict[str, TargetConfig]] = None,
     employees: Optional[List[Employee]] = None,
     security_product_names: Optional[Set[str]] = None,
     oem_product_names: Optional[Set[str]] = None,
+    collection_scope: Optional[CadenceCollectionScope] = None,
 ) -> DataQualityReport:
-    """Compute structured data quality and completeness diagnostics."""
+    """Compute structured data quality and completeness diagnostics.
+
+    `collection_scope` (Cadence) is optional: when given, an unverified/mismatched filter state or a
+    non-complete scope collection prevents the collection from being reported as complete.
+    """
     opp_list = list(opportunities)
     sec_names = {p.lower() for p in security_product_names} if security_product_names else set()
     oem_names = {p.lower() for p in oem_product_names} if oem_product_names else set()
@@ -1015,8 +1020,25 @@ def calculate_data_quality(
             if not cfg or (cfg.annual_quota is None and cfg.annual_pipeline_target is None):
                 missing_targets += 1
 
+    # Cadence scope assessment (requested filters must have been observed as applied)
+    scope_gap = False
+    if collection_scope is not None:
+        sv = collection_scope.verification_status
+        if sv != ScopeVerificationStatus.VERIFIED:
+            scope_gap = True
+            diagnostics_notes.append(
+                f"Cadence scope filters are {sv.value.replace('_', ' ')}"
+                + (f" (not observed: {', '.join(collection_scope.unobserved_filters)})" if collection_scope.unobserved_filters else "")
+                + "."
+            )
+        if (collection_scope.completeness_status or "").lower() != "complete":
+            scope_gap = True
+            diagnostics_notes.append(
+                f"Cadence scope collection completeness is {collection_scope.completeness_status or 'unknown'}."
+            )
+
     # Completeness assessment
-    if unverified > 0 or conflicts_count > 0 or unconverted_currencies > 0:
+    if unverified > 0 or conflicts_count > 0 or unconverted_currencies > 0 or scope_gap:
         completeness = "partial" if verified_rel > 0 else "degraded"
     else:
         completeness = "complete"
@@ -1024,7 +1046,7 @@ def calculate_data_quality(
     if unconverted_currencies > 0:
         diagnostics_notes.append(f"{unconverted_currencies} opportunity(ies) with non-CAD currencies have no verified CAD conversion.")
     if unverified > 0:
-        diagnostics_notes.append(f"{unverified} opportunity(ies) have unverified Account Team status.")
+        diagnostics_notes.append(f"{unverified} opportunity(ies) have unverified Opportunity Team membership.")
     if unknown_stage > 0:
         diagnostics_notes.append(f"{unknown_stage} opportunity(ies) have unmapped stage names.")
     if missing_close_dates > 0:

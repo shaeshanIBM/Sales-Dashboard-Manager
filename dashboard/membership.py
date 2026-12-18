@@ -1,7 +1,7 @@
 """Name normalization and employee matching module.
 
 Provides robust, accent-insensitive, case-insensitive, whitespace-normalized
-full-name matching for Account Team members against configured employees.
+full-name matching for Opportunity Team members against configured employees.
 """
 from __future__ import annotations
 
@@ -130,7 +130,7 @@ class EmployeeMatcher:
         return self._lookup.get(norm)
 
     def match_names(self, raw_names: Iterable[str]) -> List[Employee]:
-        """Match a collection of raw names (e.g. Account Team members) to unique Employees."""
+        """Match a collection of raw names (e.g. Opportunity Team members) to unique Employees."""
         matched: Dict[str, Employee] = {}
         for name in raw_names:
             emp = self.match_name(name)

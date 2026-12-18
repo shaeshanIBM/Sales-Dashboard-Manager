@@ -228,7 +228,7 @@ if ds.status != STATUS_OK:
         st.error(ds.status_message)
     if ds.has_employees:
         st.subheader("Financial overview")
-        placeholder = [vm.KPI(k, lbl, "Unavailable", "unavailable", "Awaiting verified Account Team data") for k, lbl in [
+        placeholder = [vm.KPI(k, lbl, "Unavailable", "unavailable", "Awaiting verified Opportunity Team data") for k, lbl in [
             ("opps", "Associated opportunities"), ("accounts", "Associated accounts"), ("open", "Open pipeline"),
             ("qualified", "Qualified pipeline"), ("won", "Associated closed-won value"), ("target", "Pipeline target"),
             ("attainment", "Pipeline target attainment"), ("gap", "Pipeline target gap")]]
@@ -236,11 +236,14 @@ if ds.status != STATUS_OK:
         st.caption(f"Official quota attainment: {vm.OFFICIAL_QUOTA_UNAVAILABLE}")
     with st.expander("How production data will be collected", expanded=ds.status == STATUS_NO_DATA):
         st.markdown(
-            "- **Today (Milestone 4):** the browser extension posts opportunity and product data to the local receiver "
-            "(`127.0.0.1:8502`). This dashboard reads it from `data/opportunities.json`.\n"
-            "- **Milestone 5 (not yet implemented):** the extension will walk IBM Sales Cloud → Sales → Opportunities → "
-            "All Opportunities → Account Name → Related List Quick Links → Account Team, match the names in your local "
-            "employee configuration, extract products, and post a verified payload.\n"
+            "- **Today:** the browser extension posts opportunity data to the local receiver (`127.0.0.1:8502`). "
+            "This dashboard reads it from `data/opportunities.json`.\n"
+            "- **Planned collection (Milestone 5, not yet implemented; Cadence selectors and Opportunity Team page behaviour "
+            "await approved live validation):** open IBM Consulting Cadence from the ISC main page, select NQ, NQ+1, NQ+2 and "
+            "NQ+3, set IBM Cons Market to CAN BU and Offering Market to Cybersecurity, open each opportunity, inspect its "
+            "Opportunity Team, match the members against your local employee configuration, and post the verified payload.\n"
+            "- Employee membership comes **only** from each opportunity's own Opportunity Team. Account Team membership, the "
+            "opportunity owner and other opportunities on the same account never place an opportunity in an employee view.\n"
             "- Until a verified payload arrives, no employee-specific figure is shown, and synthetic data is **never** "
             "substituted in this mode. Use *Sample data* to explore the dashboard."
         )
@@ -264,15 +267,16 @@ st.caption(f"{vm.view_label(ds, selected_view)} · FY{ds.plan_year} · CAD · {b
 if not collection.is_complete:
     st.warning(f"**{collection.label}.** {collection.detail}")
 if not scope:
-    st.info("No opportunities are associated with this view through verified Account Team membership.")
+    st.info("No opportunities are associated with this view through verified Opportunity Team membership.")
 kpis = vm.build_kpis(ds, selected_view, annual, scope, basis, collection)
 render_cards(kpis["primary"])
 st.markdown(f"**Official quota attainment:** {vm.official_quota_text(annual)}")
 st.markdown(f"**Associated closed-won ÷ annual sales quota:** {vm.proxy_text(annual)}")
 with st.expander("Additional metrics", expanded=False):
     render_cards(kpis["secondary"], per_row=3, secondary=True)
-st.caption("Associated figures reflect Account Team membership, not credited sales. Pipeline target attainment is not "
+st.caption("Associated figures reflect Opportunity Team membership, not credited sales. Pipeline target attainment is not "
            "official sales quota attainment. " + vm.qualified_stage_assumption_text())
+st.caption("Collection scope: " + vm.scope_kind_text(ds) + " " + vm.SECURITY_BASIS_NOTE)
 
 # ------------------------------------------------------------------ quarterly performance
 st.header("Quarterly performance")
@@ -395,7 +399,7 @@ with st.expander("Target configuration", expanded=False):
 # ------------------------------------------------------------------ analytics
 st.header("Sales analytics")
 st.caption("Membership scope is applied first; the filters below then narrow the opportunities used by the summary, charts and "
-           "opportunity table. Opportunity owner is an analytical filter only — it never changes Account Team membership.")
+           "opportunity table. Opportunity owner is an analytical filter only — it never changes Opportunity Team membership.")
 fc = st.columns(4)
 sel_q = fc[0].multiselect("Close quarter", opts.quarters, key=FILTER_KEYS["quarters"])
 labels = dict(opts.accounts)
@@ -544,10 +548,12 @@ with st.expander("Data Quality and Collection Diagnostics", expanded=False):
     st.markdown(f"**Current filters** — {len(filtered)} of {len(scope)} opportunities in this view match "
                 + ("; ".join(active) if active else "(no filters active)") + ".")
     excluded = cq.unverified_opportunities
-    st.caption(f"{excluded} opportunit{'y has' if excluded == 1 else 'ies have'} unverified Account Team membership and cannot be reliably "
+    st.caption(f"{excluded} opportunit{'y has' if excluded == 1 else 'ies have'} unverified Opportunity Team membership and cannot be reliably "
                "attributed to any employee, so they appear in no employee view and are excluded from every employee total and the Entire Team total.")
     for note in cq.diagnostics_notes:
         st.caption("• " + note)
+    st.markdown("**Collection scope**")
+    st.dataframe(pd.DataFrame(vm.scope_rows(ds), columns=["Item", "Value"]), hide_index=True, width="stretch")
 
 # ------------------------------------------------------------------ report export
 st.header("Report export")

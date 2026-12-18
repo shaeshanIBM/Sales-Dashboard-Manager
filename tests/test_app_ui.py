@@ -108,12 +108,12 @@ def test_switching_view_makes_no_extraction_or_network_call(monkeypatch):
 
 # --------------------------------------------------------------------------- KPIs update per view
 @pytest.mark.parametrize("vid,expected", [
-    ("emp_01", ["$24,639,720", "$18,686,720", "$2,611,800", "$10,000,000", "246.4%"]),
-    ("emp_02", ["$23,606,280", "$21,332,280", "$8,303,150", "$8,000,000"]),
-    ("emp_03", ["$19,717,200", "$10,795,200", "$11,413,650"]),
-    ("emp_04", ["$12,951,000", "$8,696,000", "$2,748,950"]),
-    ("emp_05", ["$15,336,000", "$12,177,000", "$2,669,150", "Not configured"]),
-    (TEAM_ENTITY_ID, ["$71,482,800", "$57,144,800", "$22,584,600", "$40,000,000", "178.7%"]),
+    ("emp_01", ["$24,760,720", "$18,807,720", "$0", "$10,000,000", "247.6%"]),
+    ("emp_02", ["$15,365,280", "$13,091,280", "$3,604,150", "$8,000,000"]),
+    ("emp_03", ["$20,524,000", "$10,717,000", "$10,054,450"]),
+    ("emp_04", ["$13,284,000", "$9,029,000", "$3,981,150"]),
+    ("emp_05", ["$11,062,000", "$7,903,000", "$4,994,150", "Not configured"]),
+    (TEAM_ENTITY_ID, ["$58,031,600", "$43,693,600", "$18,613,600", "$40,000,000", "145.1%"]),
 ])
 def test_kpi_cards_show_selected_views_validated_figures(vid, expected):
     at = select_view(sample_app(), vid)
@@ -154,7 +154,7 @@ def test_official_quota_unavailable_and_proxy_labelled_in_ui():
 def test_entire_team_shows_deduplication_explanation():
     at = select_view(sample_app(), TEAM_ENTITY_ID)
     text = text_of(at)
-    assert "$96,250,200" in text and "$71,482,800" in text and "$24,767,400" in text
+    assert "$84,996,000" in text and "$58,031,600" in text and "$26,964,400" in text
     assert "deduplicated union" in text
 
 
@@ -163,8 +163,8 @@ def test_quarterly_table_matches_engine_for_team():
     frames = {d.value.iloc[-1]["Period"] if "Period" in d.value else None: d.value for d in at.dataframe}
     q = frames["FY2027"]
     assert list(q["Period"]) == ["Q1 2027", "Q2 2027", "Q3 2027", "Q4 2027", "FY2027"]
-    assert list(q["Open pipeline"][:4]) == ["$18,419,200", "$23,789,600", "$19,147,000", "$10,127,000"]
-    assert q["Open pipeline"].iloc[4] == "$71,482,800"
+    assert list(q["Open pipeline"][:4]) == ["$15,173,000", "$20,723,600", "$14,332,000", "$7,803,000"]
+    assert q["Open pipeline"].iloc[4] == "$58,031,600"
 
 
 def test_comparison_table_has_six_rows_with_na_for_missing_target():
@@ -202,7 +202,7 @@ def test_filter_applies_to_table_and_reset_restores_everything():
     at.multiselect(key="f_owners").select(opts.owners[0]).run()
     assert "Owner: " + opts.owners[0] in text_of(at)
     # Annual KPI cards are plan-year performance and must not change with analytical filters.
-    assert "$24,639,720" in kpi_html(at)
+    assert "$24,760,720" in kpi_html(at)
     next(b for b in at.button if b.key == "reset_filters").click().run()
     assert not at.exception
     assert list(at.multiselect(key="f_stages").value) == [] and list(at.multiselect(key="f_owners").value) == []
@@ -222,7 +222,7 @@ def test_incompatible_selection_is_removed_when_switching_view():
 
 
 def test_owner_filter_does_not_change_membership():
-    """Owner is an analytical filter inside the employee's Account Team scope; it never widens it."""
+    """Owner is an analytical filter inside the employee's Opportunity Team scope; it never widens it."""
     at = select_view(sample_app(), "emp_02")
     ds = load_sample_dataset()
     scope = vm.scope_for_view(ds, "emp_02")
@@ -264,7 +264,7 @@ def test_production_empty_state_shows_selector_waiting_message_and_no_values(wri
 def test_production_mode_never_substitutes_sample_data(write_production_employees):
     write_production_employees()
     at = new_app().run()
-    assert "71,482,800" not in text_of(at) + kpi_html(at)
+    assert "58,031,600" not in text_of(at) + kpi_html(at)
     assert not paths.production_payload_file().exists()
 
 
@@ -289,7 +289,7 @@ def test_production_payload_renders_with_isolated_targets(write_production_paylo
     assert not any("SAMPLE DATA" in w.value for w in at.warning)
     select_view(at, TEAM_ENTITY_ID)
     html = kpi_html(at)
-    assert "$71,482,800" in html and "Not configured" in html          # production has no targets until configured
+    assert "$58,031,600" in html and "Not configured" in html          # production has no targets until configured
     assert "$40,000,000" not in html                                  # the sample team target never leaks into production
 
 
@@ -308,7 +308,7 @@ def test_target_save_requires_explicit_action_and_isolated_to_sample_file(tmp_pa
     assert saved[TEAM_ENTITY_ID].annual_pipeline_target == 40_000_000   # independent team target preserved, not re-summed
     assert saved["emp_02"].annual_pipeline_target == 8_000_000          # other employees untouched
     assert paths.production_targets_file().exists() == prod_before      # real targets file never created/modified
-    assert "123.2%" in kpi_html(at)                                      # 24,639,720 / 20,000,000
+    assert "123.8%" in kpi_html(at)                                      # 24,760,720 / 20,000,000
 
 
 def test_target_validation_errors_block_saving():

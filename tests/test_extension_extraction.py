@@ -617,15 +617,15 @@ def test_scope_bounds_are_enforced_during_extraction(extract):
 
 # ============================================================================ compatibility with existing Python models
 def payload_for(extraction):
-    return call("extract", "toPayloadV2", extraction)
+    return call("extract", "toPayload", extraction)
 
 
 @needs_chrome
 def test_payload_parses_with_the_existing_opportunity_models(extract):
     payload = payload_for(extract("basic_all_opportunities.html"))
-    assert payload["schema_version"] == "2.0" and payload["metadata"]["completion_status"] == "completed"
-    opps, products, accounts, meta = parse_payload(payload)
-    assert len(opps) == 6 and products == [] and accounts == [] and meta.completion_status == "completed"
+    assert payload["schema_version"] == "3.0" and payload["opportunity_memberships"] == [] and "account_memberships" not in payload and payload["metadata"]["completion_status"] == "completed"
+    opps, products, memberships, meta = parse_payload(payload)
+    assert len(opps) == 6 and products == [] and memberships == [] and meta.completion_status == "completed"
     o = next(x for x in opps if x.name == "Acme Platform Deal")
     assert o.opportunity_id == canonical_id("006FICT00000003") and o.account_id == canonical_id("001FICT00000002")
     assert (o.stage, o.original_amount, o.original_currency, o.cad_amount) == ("Negotiation", 1200000.0, "CAD", 1200000.0)
@@ -634,7 +634,7 @@ def test_payload_parses_with_the_existing_opportunity_models(extract):
 
 
 @needs_chrome
-def test_extracted_opportunities_get_no_employee_association_until_account_team_is_verified(extract):
+def test_extracted_opportunities_get_no_employee_association_until_opportunity_team_is_verified(extract):
     opps, *_ = parse_payload(payload_for(extract("basic_all_opportunities.html")))
     assert all(o.verification_status == MembershipVerificationStatus.UNVERIFIED and o.matched_employee_ids == [] for o in opps)
     assert filter_by_employee(opps, "emp_01") == []                  # owner / list membership never implies inclusion
