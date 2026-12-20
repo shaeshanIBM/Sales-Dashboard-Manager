@@ -12,7 +12,6 @@ through the thin adapter in `dashboard.viewmodel`; this file only lays them out.
 import html as _html
 import json
 import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -21,6 +20,14 @@ import streamlit as st
 from dashboard import paths
 from dashboard.classification import product_summary, save_classification, update_classification
 from dashboard.config import save_target_config
+from dashboard.receiver import (
+    approve_pairing,
+    clear_local_sales_data,
+    create_receiver_server,
+    list_pending_pairings,
+    rotate_pairing_credentials,
+    rotate_receiver_secret,
+)
 from dashboard.datasets import (
     DEFAULT_PLAN_YEAR,
     SOURCE_PRODUCTION,
@@ -57,37 +64,8 @@ def split_payload(data):
 
 @st.cache_resource
 def start_receiver():
-    """Local listener (127.0.0.1:8502) that the browser extension posts query results to."""
-
-    class Handler(BaseHTTPRequestHandler):
-        def _cors(self):
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
-            self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
-
-        def do_OPTIONS(self):
-            self.send_response(204)
-            self._cors()
-            self.end_headers()
-
-        def do_POST(self):
-            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-            data_file = paths.production_payload_file()
-            data_file.parent.mkdir(parents=True, exist_ok=True)
-            data_file.write_bytes(body)
-            opps, prods = split_payload(json.loads(body))
-            pd.DataFrame(opps).to_csv(data_file.with_suffix(".csv"), index=False)
-            if prods:
-                pd.DataFrame(prods).to_csv(data_file.with_name("products.csv"), index=False)
-            self.send_response(200)
-            self._cors()
-            self.end_headers()
-            self.wfile.write(b"ok")
-
-        def log_message(self, *args):
-            pass
-
-    server = HTTPServer(("127.0.0.1", 8502), Handler)
+    """Start the authenticated local listener (127.0.0.1:8502)."""
+    server = create_receiver_server()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
@@ -156,7 +134,39 @@ source_label = st.sidebar.radio("Load from", list(SOURCE_LABELS), key="data_sour
 source = SOURCE_LABELS[source_label]
 if source == SOURCE_PRODUCTION:
     start_receiver()
-    st.sidebar.caption("Click the extension in your browser while on IBM Sales Cloud, then press Refresh in the page header.")
+    st.sidebar.caption("Authenticated receiver: 127.0.0.1:8502. Extension submission remains gated pending approved production validation.")
+    with st.sidebar.expander("Local production sales data"):
+        st.caption("Clear accepted production opportunity data and legacy receiver exports only. Employee settings, targets, product classifications, synthetic data, and the receiver secret are preserved.")
+        clear_confirmed = st.checkbox("Confirm clear production sales data", key="confirm_clear_sales_data")
+        if st.button("Clear local sales data", key="clear_local_sales_data", disabled=not clear_confirmed):
+            clear_local_sales_data()
+            st.rerun()
+        rotate_confirmed = st.checkbox("Confirm revoke receiver secret", key="confirm_rotate_receiver_secret")
+        if st.button("Revoke receiver secret", key="rotate_receiver_secret", disabled=not rotate_confirmed):
+            rotate_receiver_secret()
+            st.rerun()
+
+    with st.sidebar.expander("Extension pairing"):
+        st.caption("Only this dashboard can approve a pending extension pairing. The issued credential expires automatically.")
+        pending = list_pending_pairings()
+        if pending:
+            pairing_ids = [item["pairing_id"] for item in pending]
+            selected_pairing = st.selectbox("Pending pairing", pairing_ids, key="pending_pairing_id")
+            pair_confirmed = st.checkbox("Confirm this pairing request", key="confirm_extension_pairing")
+            if st.button("Approve pairing", key="approve_extension_pairing", disabled=not pair_confirmed):
+                try:
+                    approve_pairing(selected_pairing)
+                    st.success("Pairing approved. Return to the extension popup to complete credential pickup.")
+                except ValueError as exc:
+                    st.error(str(exc))
+                st.rerun()
+        else:
+            st.caption("No pending pairing request. Start pairing from the extension popup.")
+        revoke_confirmed = st.checkbox("Confirm revoke paired extension credentials", key="confirm_revoke_pairings")
+        if st.button("Revoke paired credentials", key="revoke_paired_credentials", disabled=not revoke_confirmed):
+            count = rotate_pairing_credentials()
+            st.warning(f"Revoked {count} paired credential(s).")
+            st.rerun()
 
 plan_year = st.session_state.get("plan_year", DEFAULT_PLAN_YEAR)
 ds = load_dataset(source, plan_year if isinstance(plan_year, int) else DEFAULT_PLAN_YEAR)
@@ -236,8 +246,8 @@ if ds.status != STATUS_OK:
         st.caption(f"Official quota attainment: {vm.OFFICIAL_QUOTA_UNAVAILABLE}")
     with st.expander("How production data will be collected", expanded=ds.status == STATUS_NO_DATA):
         st.markdown(
-            "- **Today:** the browser extension posts opportunity data to the local receiver (`127.0.0.1:8502`). "
-            "This dashboard reads it from `data/opportunities.json`.\n"
+            "- The authenticated receiver accepts only complete schema 3.0 payloads at `127.0.0.1:8502/data`; "
+            "production extension submission remains gated pending approved validation. Accepted data is stored in `data/opportunities.json`.\n"
             "- **Planned collection (Milestone 5, not yet implemented; Cadence selectors and Opportunity Team page behaviour "
             "await approved live validation):** open IBM Consulting Cadence from the ISC main page, select NQ, NQ+1, NQ+2 and "
             "NQ+3, set IBM Cons Market to CAN BU and Offering Market to Cybersecurity, open each opportunity, inspect its "

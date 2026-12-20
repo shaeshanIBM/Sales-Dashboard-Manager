@@ -388,6 +388,15 @@ def test_collect_navigates_only_to_verified_links_and_follows_one_related_list_h
 
 
 @needs_chrome
+def test_related_list_quick_link_opens_team_without_reading_products(team):
+    result = team("team_related_list_quick_links", "A")
+    assert result["status"] == "complete_verified"
+    assert result["verification_status"] == "verified_matched"
+    assert result["matched_employee_ids"] == ["emp_a"]
+    assert result["diagnostics"]["team_control_label"] == "Opportunity Team"
+
+
+@needs_chrome
 def test_collect_rejects_unverified_requests_without_navigating(team):
     bad_requests = [
         {"opportunity_id": OPP18["A"], "opportunity_url": f"https://evil.example.com/lightning/r/Opportunity/{OPP18['A']}/view"},

@@ -255,6 +255,26 @@ sc.addEventListener('scroll', function () {{
 
     # full list already displayed, no View All control at all
     f["team_direct_list"] = simple("Fictional Direct List Deal", [out1, alex_a], opp=OPP["A"], mode="direct")
+
+    quick_link_script = f"""
+document.getElementById('quick-team').addEventListener('click', function (event) {{
+  event.preventDefault();
+  document.getElementById('quick-links').setAttribute('data-opened', 'true');
+  document.getElementById('quick-team-result').innerHTML = '<article class="card" aria-label="Opportunity Team">'
+    + '<h2>Opportunity Team (2)</h2><p>2 items</p>{_table([alex_a, out1])}</article>';
+}});
+"""
+    quick_link_body = (
+        '<aside id="quick-links" aria-label="Related List Quick Links"><h2>Related List Quick Links</h2>'
+        '<a id="quick-team" href="#" role="link">Opportunity Team</a></aside>'
+        '<section class="card" aria-label="Products"><h2>Products</h2>'
+        '<table aria-label="Products"><thead><tr><th>Product Name</th><th>Amount</th></tr></thead>'
+        '<tbody><tr><td>Fictional Product Alpha</td><td>CAD 100,000</td></tr></tbody></table></section>'
+        '<div id="quick-team-result"></div>'
+    )
+    f["team_related_list_quick_links"] = build_page(
+        title="Fictional Quick Links Opportunity", opp=OPP["A"], body=quick_link_body, script=quick_link_script,
+    )
     return f
 
 

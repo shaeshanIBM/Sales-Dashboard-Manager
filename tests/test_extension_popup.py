@@ -2,17 +2,21 @@
 from __future__ import annotations
 
 import json
+import http.server
 import shutil
 import subprocess
 import threading
+import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import pytest
+from streamlit.testing.v1 import AppTest
 
-from dashboard.config import load_employee_config, parse_payload
+from dashboard import paths, receiver
+from dashboard.config import employee_configuration_fingerprint, load_employee_config, parse_payload
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNNER = Path(__file__).parent / "js" / "extract_unit_runner.js"
@@ -49,6 +53,7 @@ def fixture_result(status="complete", complete=True):
             "verification_status": "verified_matched",
             "source": "opportunity_team",
             "extracted_at": "2026-12-18T12:00:00Z",
+            "verification_evidence": {"complete": True, "members_read": 1, "extraction_status": "complete_verified"},
         }],
         "products": [],
         "diagnostics": {
@@ -118,10 +123,13 @@ def test_payload_adapter_builds_schema_3_and_python_parser_accepts_it():
     })
     assert call("popup", "validatePayload", payload) == {"ok": True}
     assert payload["schema_version"] == "3.0"
+    assert str(uuid.UUID(payload["metadata"]["collection_id"])) == payload["metadata"]["collection_id"]
+    assert payload["metadata"]["source_mode"] == "production"
     assert payload["metadata"]["completion_status"] == "completed"
     assert payload["metadata"]["cadence_scope"]["source"] == "ibm_consulting_cadence"
     assert payload["metadata"]["diagnostics"]["required_periods"] == 4
     assert payload["opportunity_memberships"][0]["source"] == "opportunity_team"
+    assert payload["opportunity_memberships"][0]["verification_evidence"]["complete"] is True
     opportunities, products, memberships, metadata = parse_payload(payload)
     assert len(opportunities) == 1 and not products and len(memberships) == 1
     assert opportunities[0].collection_periods == ["NQ"]
@@ -279,11 +287,146 @@ def test_isolated_receiver_adapter_accepts_payload_and_surfaces_receiver_failure
         worker.join(timeout=5)
 
 
+def test_m63_fixture_controller_posts_complete_synthetic_payload_and_never_partial():
+    script = r"""
+const e=require('./extension/collector_execution.js');
+(async()=>{
+  const posted=[];
+  const controller=e.createController({fetchImpl:async (url,opts)=>{posted.push({url,opts});return {status:201,json:async()=>({status:'stored'})};}});
+  const id='22222222-2222-4222-8222-222222222222';
+  const out=await controller.runFixture({
+    mode:'fixture',sourceMode:'synthetic',employeeFingerprint:'a'.repeat(64),pairingCredential:'fictional-credential',collectionId:id,
+    observedFilters:{ibm_cons_market:'CAN BU',offering_market:'Cybersecurity',quarters:['NQ','NQ+1','NQ+2','NQ+3']},
+    scope:{confirmedByUser:true,approvedOrigin:e.FICTIONAL_ORIGIN},
+    fixtureData:{
+      rows:[{opportunity_id:'006FICT00000001AAA',account_id:'001FICT00000001AAA',account_name:'Fictional Account',name:'Fictional Opportunity',original_amount:250000,original_currency:'CAD',cad_amount:250000,stage:'Proposal',close_date:'2027-01-15',probability:60,collection_periods:['NQ']}],
+      teamByOpportunityId:{'006FICT00000001AAA':{status:'complete_verified',complete:true,verification_status:'verified_matched',matches:[{employee_id:'emp_fictional_manager',name:'Fictional Manager',role:'Manager'}],diagnostics:{members_read:1},reasons:[]}},
+      productsByOpportunityId:{'006FICT00000001AAA':[{product_name:'Fictional Security Product',original_amount:250000,original_currency:'CAD',cad_amount:250000}]}
+    }
+  });
+  let partial=await controller.runFixture({mode:'fixture',sourceMode:'synthetic',employeeFingerprint:'a'.repeat(64),pairingCredential:'fictional-credential',scope:{confirmedByUser:true,approvedOrigin:e.FICTIONAL_ORIGIN},observedFilters:{ibm_cons_market:'USA BU',offering_market:'Cybersecurity',quarters:['NQ','NQ+1','NQ+2','NQ+3']}});
+  const postedBody=posted.length?JSON.parse(posted[0].opts.body):null;
+  process.stdout.write(JSON.stringify({out,partial,postedCount:posted.length,postedUrl:posted[0]&&posted[0].url,postedCollectionId:postedBody&&postedBody.metadata.collection_id,postedSource:postedBody&&postedBody.metadata.source_mode}));
+})();
+"""
+    result = subprocess.run([NODE, "-e", script], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    output = json.loads(result.stdout)
+    assert output["out"]["ok"] is True
+    assert output["out"]["receiver"] == {"accepted": True, "status": "stored", "http_status": 201}
+    assert output["partial"]["status"] == "blocked"
+    assert output["postedCount"] == 1
+    assert output["postedUrl"] == "http://127.0.0.1:8502/data"
+    assert output["postedCollectionId"] == "22222222-2222-4222-8222-222222222222"
+    assert output["postedSource"] == "synthetic"
+
+
+def test_m63_untrusted_messages_and_arbitrary_navigation_are_blocked():
+    background = (ROOT / "extension" / "background.js").read_text(encoding="utf-8")
+    assert 'sender.url.startsWith(`chrome-extension://${chrome.runtime.id}/`)' in background
+    assert 'fixtureStart' in background
+    assert 'tabs.update' not in background
+    assert 'window.location' not in background
+    assert 'RECEIVER_URL + "/data"' not in background or 'receiverFetch' in background
+
+
+def test_synthetic_fixture_runs_through_paired_receiver_and_dashboard(write_production_employees, monkeypatch):
+    employees = write_production_employees().employees
+    monkeypatch.delenv("SALES_DASHBOARD_ALLOWED_ORIGINS", raising=False)
+    fingerprint = employee_configuration_fingerprint(paths.production_employees_file())
+    pairing = receiver.create_pairing()
+    receiver.approve_pairing(pairing["pairing_id"])
+    credential = receiver.pairing_status(pairing["pairing_id"], pairing["pairing_nonce"])["credential"]
+
+    server = receiver.create_receiver_server(port=0)
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    opportunities = [
+        {"opportunity_id": "006000000000001", "name": "Fictional Opportunity A", "account_id": "001000000000001", "account_name": "Fictional Account", "owner": "Unrelated Owner", "stage": "Proposal", "original_amount": 1000000, "original_currency": "CAD", "cad_amount": 1000000, "close_date": "2027-03-31", "probability": 60, "collection_periods": ["NQ"]},
+        {"opportunity_id": "006000000000002", "name": "Fictional Opportunity B", "account_id": "001000000000001", "account_name": "Fictional Account", "owner": "Unrelated Owner", "stage": "Proposal", "original_amount": 500000, "original_currency": "CAD", "cad_amount": 500000, "close_date": "2027-06-30", "probability": 60, "collection_periods": ["NQ"]},
+        {"opportunity_id": "006000000000003", "name": "Fictional Opportunity C", "account_id": "001000000000001", "account_name": "Fictional Account", "owner": "Unrelated Owner", "stage": "Proposal", "original_amount": 250000, "original_currency": "CAD", "cad_amount": 250000, "close_date": "2027-09-30", "probability": 60, "collection_periods": ["NQ"]},
+    ]
+    manager = {"employee_id": employees[0].employee_id, "name": employees[0].display_name, "role": "Manager"}
+    report = {"employee_id": employees[1].employee_id, "name": employees[1].display_name, "role": "Direct Report"}
+    matches = {
+        opportunities[0]["opportunity_id"]: [manager, report],
+        opportunities[1]["opportunity_id"]: [manager],
+        opportunities[2]["opportunity_id"]: [report],
+    }
+    teams = {
+        opportunity["opportunity_id"]: {
+            "status": "complete_verified", "complete": True, "verification_status": "verified_matched",
+            "matches": matches[opportunity["opportunity_id"]],
+            "diagnostics": {"members_read": len(matches[opportunity["opportunity_id"]])}, "reasons": [],
+        }
+        for opportunity in opportunities
+    }
+    run = {
+        "mode": "fixture", "sourceMode": "synthetic", "employeeFingerprint": fingerprint,
+        "pairingCredential": credential, "collectionId": str(uuid.uuid4()),
+        "observedFilters": {"ibm_cons_market": "CAN BU", "offering_market": "Cybersecurity", "quarters": ["NQ", "NQ+1", "NQ+2", "NQ+3"]},
+        "scope": {"confirmedByUser": True, "approvedOrigin": "https://fictional-org.lightning.force.com"},
+        "fixtureData": {"rows": opportunities, "teamByOpportunityId": teams, "productsByOpportunityId": {}},
+    }
+    node_script = """
+const fs=require('node:fs');
+const execution=require('./extension/collector_execution.js');
+(async()=>{
+  const input=JSON.parse(fs.readFileSync(0,'utf8'));
+  const controller=execution.createController({fetchImpl:(_url,options)=>fetch(input.receiverUrl,options)});
+  const result=await controller.runFixture(input.run);
+  process.stdout.write(JSON.stringify(result));
+})().catch(error=>{console.error(error.stack||error);process.exit(1)});
+"""
+    try:
+        receiver_url = f"http://127.0.0.1:{server.server_port}/data"
+        process = subprocess.run(
+            [NODE, "-e", node_script], cwd=ROOT,
+            input=json.dumps({"receiverUrl": receiver_url, "run": run}),
+            capture_output=True, text=True, timeout=60,
+        )
+        assert process.returncode == 0, process.stderr
+        outcome = json.loads(process.stdout)
+        assert outcome["ok"] is True, outcome
+
+        snapshot = paths.synthetic_receiver_payload_file()
+        assert snapshot.exists()
+        assert not paths.production_payload_file().exists()
+        stored = json.loads(snapshot.read_text(encoding="utf-8"))
+        assert stored["metadata"]["source_mode"] == "synthetic"
+        assert stored["metadata"]["diagnostics"]["is_sample_data"] is True
+
+        monkeypatch.setattr(paths, "production_payload_file", lambda: snapshot)
+
+        class NoListener:
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+            def serve_forever(self):
+                pass
+
+        monkeypatch.setattr(http.server, "HTTPServer", NoListener)
+        at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=120).run()
+        assert not at.exception, [error.value for error in at.exception]
+        html = "\n".join(item.value for item in at.markdown if "kpi" in item.value)
+        assert "$1,500,000" in html
+        at.radio(key="view_id").set_value("emp_02").run()
+        html = "\n".join(item.value for item in at.markdown if "kpi" in item.value)
+        assert "$1,250,000" in html
+        at.radio(key="view_id").set_value("team_entire").run()
+        html = "\n".join(item.value for item in at.markdown if "kpi" in item.value)
+        assert "$1,750,000" in html
+    finally:
+        server.shutdown()
+        server.server_close()
+        worker.join(timeout=5)
+
+
 def test_production_extension_has_no_broad_salesforce_access_or_collection_post():
     manifest = json.loads((ROOT / "extension" / "manifest.json").read_text(encoding="utf-8"))
     background = (ROOT / "extension" / "background.js").read_text(encoding="utf-8")
     assert manifest["host_permissions"] == ["http://127.0.0.1:8502/*"]
     assert "https://*.salesforce.com/*" not in manifest["host_permissions"]
     assert "https://*.force.com/*" not in manifest["host_permissions"]
-    assert "fetch(" not in background
+    assert 'fetch(RECEIVER_URL + path' in background
     assert "tabs.update" not in background

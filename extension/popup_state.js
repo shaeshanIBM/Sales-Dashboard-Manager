@@ -30,6 +30,46 @@
     return { ok: true, employees, count: employees.length };
   }
 
+  async function configurationFingerprint(data) {
+    if (!data || typeof data !== "object" || !data.manager || !Array.isArray(data.direct_reports)) return null;
+    const records = [data.manager, ...data.direct_reports];
+    const employees = records.map((record, index) => ({
+      employee_id: record.employee_id,
+      display_name: record.display_name,
+      role: index === 0 ? "manager" : "direct_report",
+      aliases: record.aliases || [],
+      salesforce_user_id: record.salesforce_user_id || null,
+    }));
+    const package = { schema: "1.0", employees };
+    const canonicalize = (value) => {
+      if (Array.isArray(value)) return value.map(canonicalize);
+      if (value && typeof value === "object") {
+        return Object.keys(value).sort().reduce((out, key) => { out[key] = canonicalize(value[key]); return out; }, {});
+      }
+      return value;
+    };
+    const bytes = new TextEncoder().encode(JSON.stringify(canonicalize(package)));
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+
+  function evaluateReadiness(checks) {
+    const input = checks || {};
+    const result = {
+      receiver_connectivity: input.receiver_connectivity === true,
+      receiver_pairing: input.receiver_pairing === true,
+      employee_configuration: input.employee_configuration === true,
+      schema_compatibility: input.schema_compatibility === true,
+      cadence_scope: input.cadence_scope === true,
+      approved_selector_configuration: input.approved_selector_configuration === true,
+      production_readiness: false,
+    };
+    result.production_readiness = result.receiver_connectivity && result.receiver_pairing &&
+      result.employee_configuration && result.schema_compatibility && result.cadence_scope &&
+      result.approved_selector_configuration;
+    return result;
+  }
+
   function evaluateConfiguration(employeeCount, pageReady, filterStatus) {
     if (!employeeCount) return { status: "missing", verified: false };
     const verified = pageReady === true && filterStatus === "verified";
@@ -81,6 +121,9 @@
   function buildPayload(input, cadenceApi, opportunityApi) {
     const source = input || {};
     const run = source.result || {};
+    const cryptoApi = globalThis.crypto;
+    const collectionId = source.collection_id || (cryptoApi && cryptoApi.randomUUID ? cryptoApi.randomUUID() : null);
+    if (!collectionId) throw new Error("A secure collection identifier could not be generated.");
     const observed = source.observed_filters || {};
     const verification = cadenceApi.verifyRequestedFilters({
       ibm_cons_market: "CAN BU",
@@ -125,7 +168,13 @@
     };
     const payload = opportunityApi.toPayload(extraction, memberships);
     payload.products = products;
+    payload.metadata.collection_id = collectionId;
+    payload.metadata.source_mode = source.source_mode === "synthetic" ? "synthetic" : "production";
+    if (payload.metadata.source_mode === "synthetic") {
+      payload.opportunities.forEach((opportunity) => { opportunity.is_sample_data = true; });
+    }
     payload.metadata.collected_at = new Date().toISOString();
+    payload.metadata.employee_configuration_fingerprint = source.employee_configuration_fingerprint || null;
     payload.metadata.completion_status = isComplete ? "completed" :
       (run.status === "cancelled" || run.reason === "cancelled" ? "stopped" : "partial");
     payload.metadata.cadence_scope = {
@@ -188,5 +237,5 @@
     return { ok: true };
   }
 
-  return { REQUIRED_QUARTERS, validateEmployeeConfig, evaluateConfiguration, emptyProgress, updateProgress, buildPayload, validatePayload };
+  return { REQUIRED_QUARTERS, validateEmployeeConfig, configurationFingerprint, evaluateReadiness, evaluateConfiguration, emptyProgress, updateProgress, buildPayload, validatePayload };
 });

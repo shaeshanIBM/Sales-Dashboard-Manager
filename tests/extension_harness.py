@@ -155,9 +155,9 @@ def run_team_fixture(name: str, tmp_path: Path, request: Dict[str, Any], *, empl
 CADENCE_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "cadence"
 
 
-def run_cadence_fixture(name: str, tmp_path: Path, scope: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def run_cadence_fixture(name: str, tmp_path: Path, scope: Optional[Dict[str, Any]] = None, *, apply_filters: bool = False) -> Dict[str, Any]:
     html = (CADENCE_FIXTURES / f"{name}.html").read_text(encoding="utf-8")
-    args = {"scope": scope if scope is not None else {"approvedOrigin": ORIGIN}, "config": {}}
+    args = {"scope": scope if scope is not None else {"approvedOrigin": ORIGIN}, "config": {}, "apply_filters": apply_filters}
     args_json = json.dumps(args).replace("</", "<\\/")
     runner = (
         "(async () => { let out; try { const A = " + args_json + ";"
@@ -165,8 +165,12 @@ def run_cadence_fixture(name: str, tmp_path: Path, scope: Optional[Dict[str, Any
         " const observed = SFCadenceCollect.observeCadenceFilters(document, A.config);"
         " const requested = {ibm_cons_market:'CAN BU',offering_market:'Cybersecurity',relative_quarters:['NQ','NQ+1','NQ+2','NQ+3']};"
         " const verification = SFCadenceCollect.verifyRequestedFilters(requested, observed);"
+        " let refreshCheck = null; if (A.apply_filters) { const before = SFCadenceCollect.tableSignature(document);"
+        "   const button = document.querySelector('[data-fixture-apply]'); if (!button) throw new Error('fixture_apply_button_missing'); button.click();"
+        "   const until = Date.now() + 3000; while (Date.now() < until && document.querySelector('[data-fixture-refresh-status]').textContent !== 'Refreshed') await new Promise(r=>setTimeout(r,20));"
+        "   refreshCheck = SFCadenceCollect.verifyTableRefreshed(document, before, SFCadenceCollect.tableSignature(document)); }"
         " const refreshed = SFCadenceCollect.verifyTableRefreshed(document, null, null);"
-        " out = {link:{ok:link.ok,reason:link.reason || null,label:link.label || null},observed,verification,refreshed}; }"
+        " out = {link:{ok:link.ok,reason:link.reason || null,label:link.label || null},observed,verification,refreshed,refreshCheck}; }"
         " catch (e) { out = {harness_error:String((e && e.stack) || e)}; }"
         " document.body.setAttribute('data-sf-result', btoa(unescape(encodeURIComponent(JSON.stringify(out))))); })();"
     )

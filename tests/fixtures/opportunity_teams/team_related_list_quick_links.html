@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Fictional Quick Links Opportunity</title>
+<base href="https://fictional-org.lightning.force.com/">
+<style>
+body{font-family:sans-serif;margin:12px} .card{border:1px solid #ccc;margin:10px 0;padding:8px}
+table{border-collapse:collapse} td,th{border:1px solid #ddd;padding:4px 8px;height:22px;text-align:left}
+.slds-spinner{display:inline-block;padding:4px;background:#eef}
+#scroller{max-height:110px;overflow-y:auto}
+</style></head>
+<body>
+<main role="main">
+<div class="slds-page-header"><h1 class="slds-page-header__title" title="Fictional Quick Links Opportunity">Fictional Quick Links Opportunity</h1><div id="record-marker" data-recordid="006FICT00000101"></div><p class="record-account">Account: <a href="/lightning/r/Account/001FICT00000002/view">Fictional Account Ltd</a></p></div>
+<aside id="quick-links" aria-label="Related List Quick Links"><h2>Related List Quick Links</h2><a id="quick-team" href="#" role="link">Opportunity Team</a></aside><section class="card" aria-label="Products"><h2>Products</h2><table aria-label="Products"><thead><tr><th>Product Name</th><th>Amount</th></tr></thead><tbody><tr><td>Fictional Product Alpha</td><td>CAD 100,000</td></tr></tbody></table></section><div id="quick-team-result"></div>
+
+<article class="card" aria-label="Products">
+  <h2>Products (2)</h2><button type="button">View All</button>
+  <p>2 items</p>
+  <table aria-label="Products"><thead><tr><th>Product Name</th><th>Name</th></tr></thead>
+  <tbody><tr><td>Fictional Firewall</td><td>Alex Alpha</td></tr><tr><td>Fictional SIEM</td><td>Blair Beta</td></tr></tbody></table>
+</article>
+<article class="card" aria-label="Contact Roles">
+  <h2>Contact Roles (1)</h2>
+  <table aria-label="Contact Roles"><thead><tr><th>Name</th><th>Role</th></tr></thead>
+  <tbody><tr><td>Alex Alpha</td><td>Customer Contact</td></tr></tbody></table>
+</article>
+
+</main>
+
+<script>
+
+document.getElementById('quick-team').addEventListener('click', function (event) {
+  event.preventDefault();
+  document.getElementById('quick-links').setAttribute('data-opened', 'true');
+  document.getElementById('quick-team-result').innerHTML = '<article class="card" aria-label="Opportunity Team">'
+    + '<h2>Opportunity Team (2)</h2><p>2 items</p><table aria-label="Opportunity Team"><thead><tr><th scope="col">Team Member</th><th scope="col">Team Role</th></tr></thead><tbody><tr><td data-label="Team Member"><a href="/lightning/r/User/005FICT00000001/view" data-recordid="005FICT00000001">Alex Alpha</a></td><td data-label="Team Role">Opportunity Lead</td></tr><tr><td data-label="Team Member"><a href="/lightning/r/User/005FICT00000007/view" data-recordid="005FICT00000007">Pat Outsider</a></td><td data-label="Team Role">Sales</td></tr></tbody></table></article>';
+});
+
+</script>
+</body></html>

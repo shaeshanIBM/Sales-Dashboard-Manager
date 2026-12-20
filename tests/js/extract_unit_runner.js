@@ -11,6 +11,7 @@ const modules = {
   team: require(path.join(ext, 'opportunity_team_extract.js')),
   cadence: require(path.join(ext, 'cadence_collect.js')),
   popup: require(path.join(ext, 'popup_state.js')),
+  collector: require(path.join(ext, 'collector_execution.js')),
 };
 (async () => {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));

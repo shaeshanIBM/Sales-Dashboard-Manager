@@ -171,7 +171,7 @@ Entire Team quarterly open: Q1 $15,173,000 / Q2 $20,723,600 / Q3 $14,332,000 / Q
 
 Old tests whose expectations legitimately changed (business requirement change, not weakened): hard-coded sample figures in `test_viewmodel.py`, `test_app_ui.py`, `test_report.py`, `test_targets.py`, `test_datasets.py`, `scripts/verify_dashboard.py`; Scenario A-D/F tests in `test_sample_data.py` (account-level -> opportunity-level); the v2 account-inheritance test in `test_config.py`; `toPayloadV2`/"2.0" assertions in `test_extension_extraction.py`; the half-up rounding parity test (the old 246.465% tie no longer exists in the sample, so a deterministic tie 15,365,280 / 54,400,000 = 28.245% is constructed instead); `unverified_opportunities` 20 -> 27 (opportunity-level error states).
 
-Outstanding assumptions / pending live validation: Cadence page structure, filter control behaviour, quarter-to-fiscal-period mapping, Opportunity Team page layout and member display names (all unknown); whether Opportunity Team roles/credit metadata exist (modelled as optional); the local receiver is not yet hardened (M5.4R).
+Outstanding assumptions / pending live validation at the M5.1R handoff: Cadence page structure, filter control behaviour, quarter-to-fiscal-period mapping, Opportunity Team page layout and member display names (all unknown); whether Opportunity Team roles/credit metadata exist (modelled as optional). The receiver was not yet hardened at that point; M6.1 subsequently implemented its security controls offline.
 
 ## Milestone 5.4R – Popup and payload integration (COMPLETE OFFLINE; PRODUCTION GATED)
 
@@ -180,7 +180,7 @@ Outstanding assumptions / pending live validation: Cadence page structure, filte
 - Verify is read-only. No filter automation or Cadence navigation is performed. The Start action reports the explicit gate; background code does not scrape, navigate, or POST. Stop marks the run incomplete. Progress values contain counts/status only and persist in `chrome.storage.local` across popup reopen.
 - The payload adapter reuses `SFOppExtract.toPayload`, emits schema 3.0 and Cadence metadata, preserves relative opportunity periods, excludes non-Opportunity-Team membership, and cannot mark partial/interrupted work completed. The Python parser re-derives employee matches.
 - The extension no longer requests Salesforce/Force host permissions. It uses `activeTab`, `scripting`, `storage`, and the exact loopback receiver host. No cookies, Salesforce tokens, session IDs, or credentials are requested.
-- The existing receiver in `app.py` remains unhardened and unchanged. Production collection/POST is gated pending Milestone 6 security hardening, approved selectors, and explicit approval. No IBM Sales Cloud connection or production storage write is part of M5.4R.
+- At M5.4R completion, the receiver had not yet been hardened; M6.1 subsequently implemented receiver security. Production collection/POST remains gated pending approved selectors and explicit activation. No IBM Sales Cloud connection or production storage write was part of M5.4R.
 - Verification: `tests/test_extension_popup.py` uses fictional employee data, schema parsing, and an isolated loopback test receiver; no synthetic records are written to production storage.
 - Actual verification (2026-12-18): **483 passed, 0 failed, 0 skipped**; metric verification passed; **93 dashboard consistency checks passed**; Python compileall, all extension/test JavaScript syntax checks, and manifest JSON parsing passed. The local employee loader reported five employees and five unique identifiers.
 
@@ -191,18 +191,65 @@ Outstanding assumptions / pending live validation: Cadence page structure, filte
 - The deterministic A-E acceptance totals pass without static sample-data substitution.
 - Repeated Opportunity A across NQ and NQ+1 remains unique for financial totals.
 - M5.5R verification: utility passed; complete suite and remaining verifiers will be recorded in `MILESTONE_5_HANDOFF.md`.
-- Live Cadence URLs/selectors, approved live navigation, official credited sales and secure receiver integration are unresolved; Milestone 6 is not started.
+- At M5.5R close, Milestone 6 had not yet started. M6.1–M6.6 are now complete offline; live selector validation and approved final acceptance remain pending.
 
-## Milestone 6 – Polish and documentation
+## Milestone 6 – Secure receiver and release readiness
 
-- Final documentation, full regression verification, manual acceptance.
+### M6.1 – Secure local receiver, payload validation and persistence (IMPLEMENTED OFFLINE)
+
+- Replaced the raw receiver with authenticated `127.0.0.1:8502/data`; exact Host validation, optional exact extension-origin allowlist, no wildcard CORS, bounded JSON requests, method/route restrictions, and no request-body or authentication logging.
+- Receiver secret is generated locally, stored separately from sales data with restricted permissions where supported, and revocable from the production sidebar. The extension's production submission remains gated.
+- Schema 3.0 payloads are validated against the existing parser/models and local employee matcher. The gate checks verified Cadence scope and all four requested quarters, unique stable IDs, membership evidence/configured IDs, products, currencies and financial values, complete collection status, duplicate conflicts, and replay identity.
+- Valid payloads are minimized and atomically persisted with restricted permissions. Synthetic and production snapshots are separate. Failed or partial requests never replace the last valid snapshot. A confirmed **Clear local sales data** action removes production payloads and legacy receiver exports only.
+- Added offline receiver tests using fictional records and temporary storage. Complete regression results and any residual findings are recorded in `MILESTONE_6_HANDOFF.md`.
+
+M6.1 verification (2026-12-18): **510 passed** in the complete pytest suite; receiver-focused tests **25 passed**; `verify_m5_5_acceptance.py` passed in headless Chrome; `verify_metrics.py` passed all fixtures; `verify_dashboard.py` passed all **93 consistency checks**; Python compilation, JavaScript syntax, manifest JSON, and `git diff --check` passed.
+
+### M6.2 – Pairing and configuration (COMPLETED OFFLINE)
+
+- Added explicit extension pairing with expiring challenges, one-time credential delivery, revocation, exact origin checks, and employee-configuration fingerprinting. The extension receives only employee matching data; targets and classifications remain local.
+- Production start remains blocked even when preliminary readiness checks pass.
+
+### M6.3 – Trusted fixture execution (COMPLETED OFFLINE; PRODUCTION GATED)
+
+- Added the trusted background execution boundary around existing Cadence orchestration. Fixture runs require explicit synthetic scope, pairing, matching configuration, and verified filters; partial, stopped, or interrupted runs do not submit.
+- Production navigation and collection are unconditionally disabled pending approved live selector validation and separate activation approval.
+
+### M6.4 – Synthetic offline acceptance (COMPLETE; INSTALLED-POPUP ATTEMPT UNAVAILABLE)
+
+- M6.4 is strictly synthetic offline acceptance using fictional fixtures, temporary storage, and an isolated loopback receiver. It is not live selector calibration or production acceptance.
+- `scripts/verify_m6_4_acceptance.py` attempted the installed MV3 extension route. Chrome exposed the service worker but CDP could not load the popup with `chrome.runtime`; the utility reported **INSTALLED EXTENSION: UNAVAILABLE** and did not claim browser-message success. **Do not connect to IBM Sales Cloud** for M6.4 checks.
+- Its separate M5.5 fixture fallback passed in headless Chrome. This is not installed-popup evidence.
+
+### M6.5 – Sanitized structural review (OFFLINE COMPLETE; LIVE CALIBRATION AND PILOT DEFERRED)
+
+- Compared sanitized user observations with fictional Cadence and Opportunity Team fixtures. No production selectors or readiness gates were changed based on those fixtures.
+- Live ISC selector calibration and pilot testing are deferred pending explicit authorization. Authorized production collection and reconciliation against actual records remain pending approved final acceptance; no live pilot is currently scheduled.
+
+### M6.6 – Final secure integration verification (COMPLETED OFFLINE)
+
+- Fixed a schema boundary defect: synthetic fixture payload rows now carry the marker required by strict receiver validation.
+- Added an integration test that runs the existing fixture collector with a real temporary pairing credential and the real loopback receiver, verifies schema-3 validation and `synthetic_received.json` persistence while `opportunities.json` remains absent, then renders the same snapshot with Streamlit AppTest.
+- The same-account fixture passes: Employee A **2 / $1,500,000**, Employee B **2 / $1,250,000**, Entire Team **3 unique / $1,750,000**. Existing financial calculations and employee views are unchanged.
+- Actual verification on 2026-12-19: full pytest **524 passed, 0 failed, 0 skipped**; receiver and extension-popup focused suites **41 passed**; metrics verifier passed all seven fixtures; dashboard verifier passed all **93** consistency checks; M5.5 headless-Chrome offline acceptance passed. M6.4 installed popup remains unavailable as noted above.
+- No production readiness gate was removed. No live ISC access, production collection, commit, push, or Milestone 7 work was performed.
 
 ## How to run
 
 ```bash
 cd /Users/shaeshanibm/Documents/sales_dashboard_manager
-.venv/bin/streamlit run app.py          # http://127.0.0.1:8501
-.venv/bin/python -m pytest -q           # Run full automated test suite (see MILESTONE_5_HANDOFF.md for the current count)
+.venv/bin/streamlit run app.py \
+  --server.address 127.0.0.1 \
+  --server.port 8501 \
+  --server.headless true \
+  --browser.gatherUsageStats false
+.venv/bin/python -m pytest -q           # 524 passed in M6.6 verification
 .venv/bin/python scripts/verify_metrics.py
 .venv/bin/python scripts/verify_dashboard.py
+.venv/bin/python scripts/verify_m5_5_acceptance.py
+.venv/bin/python scripts/verify_m6_4_acceptance.py
 ```
+
+Load the unpacked extension from `extension/`, copy its exact `chrome-extension://<id>` origin, and restart Streamlit with `SALES_DASHBOARD_ALLOWED_ORIGINS=chrome-extension://<id>` before pairing. Approve the pending request in the dashboard's **Extension pairing** section, then verify configuration in the popup. Pairing does not activate production collection.
+
+**Milestone 7 readiness:** offline implementation is complete and no offline blocker is known. M7 implementation is not part of this plan update; final authorized live acceptance, selector calibration, and actual-record reconciliation are prerequisites. Production collection remains gated until its separate approvals.

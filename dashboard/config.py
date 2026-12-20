@@ -6,6 +6,7 @@ account-level 2.0) load as opportunity data only and never grant employee member
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
@@ -32,6 +33,49 @@ from dashboard.models import (
 )
 
 DEFAULT_CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
+EMPLOYEE_CONFIG_SCHEMA = "1.0"
+
+
+def employee_configuration_fingerprint(path: Optional[Union[str, Path]] = None) -> str:
+    """Fingerprint only validated employee matching fields, never targets or quotas."""
+    manager, direct_reports, _matcher = load_employee_config(path)
+    employees = [manager] + direct_reports
+    package = {
+        "schema": EMPLOYEE_CONFIG_SCHEMA,
+        "employees": [
+            {
+                "employee_id": employee.employee_id,
+                "display_name": employee.display_name,
+                "role": employee.role.value if hasattr(employee.role, "value") else str(employee.role),
+                "aliases": list(employee.aliases or []),
+                "salesforce_user_id": employee.salesforce_user_id,
+            }
+            for employee in employees
+        ],
+    }
+    canonical = json.dumps(package, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode("ascii")
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def extension_employee_config(path: Optional[Union[str, Path]] = None) -> Dict[str, Any]:
+    """Return the minimum employee matching package for the trusted extension context."""
+    manager, direct_reports, _matcher = load_employee_config(path)
+    employees = [manager] + direct_reports
+    package = {
+        "schema_version": EMPLOYEE_CONFIG_SCHEMA,
+        "configuration_fingerprint": employee_configuration_fingerprint(path),
+        "employees": [
+            {
+                "employee_id": employee.employee_id,
+                "display_name": employee.display_name,
+                "role": employee.role.value if hasattr(employee.role, "value") else str(employee.role),
+                "aliases": list(employee.aliases or []),
+                "salesforce_user_id": employee.salesforce_user_id,
+            }
+            for employee in employees
+        ],
+    }
+    return package
 
 
 def load_employee_config(

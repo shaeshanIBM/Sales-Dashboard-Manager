@@ -21,6 +21,7 @@ REQUIRED = {
     "incomplete membership lists": {"team_incomplete_count", "team_incomplete_lower_bound"},
     "parse failures": {"team_unrecognised_columns", "team_truncated_names", "team_ambiguous_tables", "team_identifier_conflict"},
     "related-list navigation": {"team_navigation_link", "team_navigation_link_foreign", "team_navigation_link_other_opportunity"},
+    "related-list quick links": {"team_related_list_quick_links"},
 }
 
 

@@ -17,7 +17,8 @@ sales_dashboard_manager/
 │   ├── models.py               # Core data models & verification status enums
 │   ├── membership.py           # Accent/case/whitespace name normalization & matcher
 │   ├── association.py          # Opportunity association, deduplication & filtering
-│   ├── config.py               # Configuration loaders & v1/v2 payload parser
+│   ├── config.py               # Configuration loaders & schema 3.0 payload parser
+│   ├── receiver.py             # Authenticated loopback ingestion, validation, atomic persistence
 │   ├── metrics.py              # Financial calculation engine & data quality diagnostics
 │   ├── sample_data.py          # Deterministic synthetic data generator (Scenarios A-J)
 │   ├── datasets.py             # Source loading (production / sample), empty & setup states
@@ -30,7 +31,7 @@ sales_dashboard_manager/
 ├── scripts/
 │   ├── verify_metrics.py       # Milestone 3 calculation verification CLI
 │   └── verify_dashboard.py     # Milestone 4 dashboard/report/JS consistency verification CLI
-├── extension/                  # Chrome/Edge extension (Opportunity Team extraction + Cadence orchestration = Milestone 5.2R–5.4R)
+├── extension/                  # Chrome/Edge extension (offline extraction and fixture execution; live collection gated)
 └── tests/                      # Automated test suite (counts in MILESTONE_5_HANDOFF.md; tests/js/parity_runner.js for node)
 ```
 
@@ -97,11 +98,22 @@ Results:
 
 **Targets.** Edit per employee and for Entire Team, per plan year, in the "Target configuration" expander; nothing is saved until you press Save, and invalid values are rejected. Production targets go to `config/targets.json`, sample targets to `data/sample_targets.json` ("Reset sample data to baseline" removes only sample overrides). An unset target is `N/A`, never zero.
 
-**Sample vs production.** Exactly two sources: *Browser extension* (default, production) and *Sample data*. Sample mode is deterministic (seed 42), always carries a SAMPLE DATA banner, and uses separate target/classification files. Production mode never falls back to sample or example data: with no employee configuration it shows a setup message; with no payload it shows an empty waiting state with no values; a legacy (v1/v2) extension payload loads but states that Opportunity Team membership is unavailable and does not assign by owner or account.
+**Sample vs production.** Exactly two dashboard sources: *Browser extension* (default, production) and *Sample data*. Sample mode is deterministic (seed 42), always carries a SAMPLE DATA banner, and uses separate target/classification files. Production mode never falls back to sample or example data. The extension's production collection and POST remain gated; an empty production view has no synthetic values. Legacy payloads are never accepted by the receiver and cannot grant Opportunity Team membership.
 
 **HTML export.** "Report export" builds a standalone interactive HTML file (bundled Plotly, no network references). Employee exports embed only that employee's opportunities and targets; the Entire Team export is deduplicated, needs explicit confirmation and carries a confidentiality warning. Scraped text is JSON-escaped and HTML-escaped at render time. The report's JavaScript (`dashboard/report_core.js`) is verified to equal the Python engine.
 
-**Dashboard data location.** Production payload `data/opportunities.json`, employees `config/employees.json`, targets `config/targets.json`; all are gitignored.
+**Dashboard data location.** Production payload `data/opportunities.json`, employees `config/employees.json`, targets `config/targets.json`; all are gitignored. The receiver writes a separate `data/synthetic_received.json` for explicitly marked synthetic submissions. The generated receiver secret is private at `data/.receiver_secret` and is unrelated to IBM Sales Cloud credentials.
+
+### Local receiver security (M6.1)
+
+- The receiver binds only to `127.0.0.1:8502`; Streamlit stays on `127.0.0.1:8501`. It accepts only authenticated `POST /data` JSON requests with the exact loopback Host header. Authentication uses `X-Receiver-Token`; the random local secret is created on first launch, stored with restricted permissions, and can be revoked with **Revoke receiver secret** in the production sidebar.
+- Requests without an Origin are allowed only after token authentication. Browser origins are denied unless explicitly listed in `SALES_DASHBOARD_ALLOWED_ORIGINS` as comma-separated exact Chrome extension origins (`chrome-extension://` plus the extension ID). A narrow `OPTIONS /data` preflight is allowed only for a listed origin. CORS is not authentication and no wildcard origin is used.
+- The receiver accepts only complete schema 3.0 Cadence collections with all requested/observed filters, all four relative-quarter periods, stable opportunity IDs, locally re-derived configured employee matches, and consistent membership evidence. Partial, legacy, malformed, conflicting, or oversized payloads are rejected before writes. Request body is limited to 5 MiB; opportunity and membership lists to 5,000 each; products to 20,000; socket reads time out. Requests are serialized and persistence is additionally locked.
+- Validated payloads are minimized, then atomically replaced with owner-only file permissions where supported. Synthetic and production snapshots have separate paths. Accepted collection IDs and content digests are retained in compact snapshot metadata, making repeated deliveries idempotent until the snapshot is explicitly cleared. Failed requests preserve the last valid snapshot.
+- **Clear local sales data** requires confirmation and removes only the production payload and legacy receiver CSV exports. It preserves employee configuration, targets, product classifications, synthetic snapshots, and the receiver secret. Data is retained until replaced or explicitly cleared; no automatic age-based cleanup is implemented.
+- Same-machine limits remain: this is not encrypted transport, and another process running as the same OS user can read the local token, call the receiver, or alter local files. Host and Origin checks do not defend against a compromised browser/extension, local malware, administrator access, or a compromised user account. Keep the workstation account protected and do not expose either port beyond loopback.
+
+M6.1 verification on 2026-12-18: **510 pytest tests passed**. M6.2 verification on 2026-12-18: **513 pytest tests** passed. M6.3 verification on 2026-12-18: **518 pytest tests** passed. M6.4 verification on 2026-12-18: **521 pytest tests** passed. Installed-popup browser execution was unavailable in CDP, explicitly reported by `verify_m6_4_acceptance.py`; M5.5 headless-Chrome DOM acceptance passed separately. The metrics verifier passed; all **93 dashboard consistency checks** passed; Python compilation, JavaScript syntax, manifest JSON, and patch whitespace checks passed. See `MILESTONE_6_HANDOFF.md` for the detailed test record and remaining considerations.
 
 ## Testing and Verification
 
@@ -115,13 +127,54 @@ cd /Users/shaeshanibm/Documents/sales_dashboard_manager
 
 Actual results at the end of Milestone 4: **237 passed, 0 failed, 0 skipped** (35 Streamlit AppTest, 74 view-model, 22 targets, 14 report/export including 2 headless-Chrome renders of exported HTML, 6 node JavaScript parity, 13 datasets, 73 Milestone 1-3). `verify_metrics.py`: all checks passed. `verify_dashboard.py`: 93 consistency checks passed (including 84 Python-vs-JavaScript cases). Node.js is required for the JS parity tests and Chrome/Chromium for the two headless render tests (they skip, with a reason, if unavailable). Streamlit AppTest does not execute the exported report's JavaScript; that is covered by the node parity tests and headless render.
 
+Current M6.6 offline verification (2026-12-19): **524 passed, 0 failed, 0 skipped**. This includes the authenticated fixture collector -> paired receiver -> isolated synthetic persistence -> Streamlit AppTest path. The same-account fixture rendered Employee A at $1,500,000, Employee B at $1,250,000, and Entire Team at $1,750,000 across three unique opportunities. `verify_metrics.py` passed all seven hand-calculated fixtures; `verify_dashboard.py` passed all 93 consistency checks; `verify_m5_5_acceptance.py` passed in headless Chrome. `verify_m6_4_acceptance.py` reported **INSTALLED EXTENSION: UNAVAILABLE** because this Chrome/CDP environment cannot expose `chrome.runtime` in the popup; its separate M5.5 fallback passed and is not represented as installed-extension success.
+
 ## Launching the dashboard
 
 ```bash
 cd /Users/shaeshanibm/Documents/sales_dashboard_manager
-.venv/bin/streamlit run app.py
+.venv/bin/streamlit run app.py \
+  --server.address 127.0.0.1 \
+  --server.port 8501 \
+  --server.headless true \
+  --browser.gatherUsageStats false
 ```
-Open `http://127.0.0.1:8501`. Choose **Sample data** in the sidebar to explore with fictional data; **Browser extension** is the production source (empty until Milestone 5 delivers verified Opportunity Team data).
+Open `http://127.0.0.1:8501`. Choose **Sample data** in the sidebar to explore with fictional data; **Browser extension** is the production source and remains empty until a verified schema 3.0 payload is accepted.
+
+### Extension pairing
+
+1. In Chrome or Edge, open `chrome://extensions` or `edge://extensions`, enable Developer mode, choose **Load unpacked**, and select `/Users/shaeshanibm/Documents/sales_dashboard_manager/extension`. Copy the exact `chrome-extension://...` origin shown for the loaded extension.
+2. Confirm `config/employees.json` contains the approved local employee configuration. The committed `config/employees.example.json` is fictional and suitable only for offline testing.
+3. Start or restart the dashboard with that exact extension origin (no wildcard):
+
+```bash
+cd /Users/shaeshanibm/Documents/sales_dashboard_manager
+SALES_DASHBOARD_ALLOWED_ORIGINS=chrome-extension://<extension-id> \
+.venv/bin/streamlit run app.py \
+  --server.address 127.0.0.1 \
+  --server.port 8501 \
+  --server.headless true \
+  --browser.gatherUsageStats false
+```
+
+4. Open the extension popup and choose **Pair local receiver**. In the dashboard's **Extension pairing** sidebar section, confirm the pending request and choose **Approve pairing**.
+5. Return to the popup, choose **Verify configuration**, and review each readiness check. Pairing alone does not enable collection. Production collection remains blocked until approved live selector validation and a separate activation approval.
+
+### Offline integration verification
+
+All commands below use fictional records. The integration test starts an ephemeral loopback receiver, pairs a temporary credential, runs the fixture collector, verifies receiver validation and isolated persistence, then renders those accepted records through Streamlit AppTest. It does not write the real production data directory.
+
+```bash
+cd /Users/shaeshanibm/Documents/sales_dashboard_manager
+.venv/bin/python -m pytest -q
+.venv/bin/python -m pytest -q tests/test_extension_popup.py::test_synthetic_fixture_runs_through_paired_receiver_and_dashboard
+.venv/bin/python scripts/verify_m5_5_acceptance.py
+.venv/bin/python scripts/verify_m6_4_acceptance.py
+.venv/bin/python scripts/verify_metrics.py
+.venv/bin/python scripts/verify_dashboard.py
+```
+
+The M6.4 command attempts installed-extension execution and reports its environment limitation explicitly; the fixture fallback is separate evidence. The focused integration test exercises the trusted collector and real receiver API without claiming browser popup messaging.
 
 ### Manual acceptance checklist
 - [ ] Sample data: SAMPLE DATA banner visible at all times; six views listed; manager view is the default.
@@ -137,12 +190,109 @@ Open `http://127.0.0.1:8501`. Choose **Sample data** in the sidebar to explore w
 ## Milestone 5.1R – revised baseline and verification
 M4 sample figures were produced with account-inherited membership and are superseded. Revised deterministic sample baseline (FY2027, Total basis): Entire Team 69 opportunities, 21 accounts, open $58,031,600, qualified $43,693,600, closed-won $18,613,600, target $40,000,000 (145.1%); Jordan Miller 15 / $24,760,720; Taylor Vance 19 / $15,365,280; Morgan Reed 27 / $20,524,000; Sam Casey 18 / $13,284,000; Riley Harper 16 / $11,062,000. The required regression fixture (`tests/test_opportunity_membership.py`): one account with five opportunities gives Employee A 2 / $1,500,000, Employee B 2 / $1,250,000, Entire Team 3 / $1,750,000, one account, completeness PARTIAL. Full commands and test counts: `MILESTONE_5_HANDOFF.md`.
 
+## M6.2 local pairing procedure
+
+1. Launch the dashboard and open `http://127.0.0.1:8501`.
+2. Load or confirm `config/employees.json`. It must contain only the approved employee matching data.
+3. Load the extension unpacked in Chrome and copy the exact extension origin shown on `chrome://extensions` (for example, `chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`).
+4. Start the dashboard with `SALES_DASHBOARD_ALLOWED_ORIGINS=<exact-extension-origin> .venv/bin/streamlit run app.py`; the dashboard starts the receiver on `127.0.0.1:8502`. Do not use `*` or Salesforce origins in this setting.
+5. Open the extension popup and click **Pair local receiver**. Confirm receiver identity and wait for the pending request indicator.
+6. In the dashboard sidebar, open **Extension pairing**, select the pending pairing ID, confirm it, and click **Approve pairing**.
+7. Return to the popup and click **Verify configuration**. Confirm each readiness indicator. Keep the production collection start button gated unless all checks, including approved selector configuration, are ready.
+
+The receiver creates a random application-specific credential on approval. It stores only a SHA-256 digest, issue/expiry/revoke timestamps, and pairing identifiers on disk. The credential expires after 24 hours and is delivered once to the trusted extension context. Use **Revoke paired credentials** in the dashboard to revoke all current credentials. A new pairing is required after revocation or expiry. Credentials are never embedded in source files, URLs, logs, employee configuration, or Salesforce pages; pairing nonce/credential values never appear in URL query strings. Requests to `/pair/start`, `/pair/status`, `/identity`, `/config`, or `/data` require the exact loopback Host and exact configured Chrome extension Origin.
+
+## M6.4 synthetic offline acceptance and installed-popup attempt
+
+M6.4 is strictly synthetic offline testing. It uses fictional local fixtures, temporary storage, and an isolated loopback receiver; it is not live selector calibration or production acceptance. The installed-popup attempt may report unavailable in this Chrome/CDP environment. **Do not connect to IBM Sales Cloud** for these checks.
+
+### Automated command
+
+```bash
+cd /Users/shaeshanibm/Documents/sales_dashboard_manager
+.venv/bin/python scripts/verify_m6_4_acceptance.py
+```
+
+The utility starts only fictional HTTP fixture pages, an unpacked test extension, and an isolated loopback receiver. Actual environment result: Chrome exposes the unpacked MV3 service-worker target, but this headless/normal macOS CDP environment cannot load `chrome-extension://<id>/popup.html` with `chrome.runtime` available. The utility therefore reports **INSTALLED EXTENSION: UNAVAILABLE** and does not label popup-message execution as browser success. It separately runs `scripts/verify_m5_5_acceptance.py`, which executes the existing headless-Chrome Cadence/Opportunity/Team fixtures and the A-E/PARTIAL dashboard acceptance checks.
+
+### Exact manual workflow
+
+1. Serve fictional fixtures locally:
+
+```bash
+cd /Users/shaeshanibm/Documents/sales_dashboard_manager
+.venv/bin/python -m http.server 8765 --bind 127.0.0.1
+```
+
+2. Open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select `/Users/shaeshanibm/Documents/sales_dashboard_manager/extension`. Copy the exact `chrome-extension://<id>` origin shown.
+
+3. Prepare isolated paths and install fictional employee configuration:
+
+```bash
+mkdir -p /tmp/sales-dashboard-m64/data /tmp/sales-dashboard-m64/config
+cp config/employees.example.json /tmp/sales-dashboard-m64/config/employees.json
+```
+
+4. Start the isolated dashboard and receiver:
+
+```bash
+cd /Users/shaeshanibm/Documents/sales_dashboard_manager
+SALES_DASHBOARD_DATA_DIR=/tmp/sales-dashboard-m64/data \
+SALES_DASHBOARD_CONFIG_DIR=/tmp/sales-dashboard-m64/config \
+SALES_DASHBOARD_ALLOWED_ORIGINS=chrome-extension://<id> \
+.venv/bin/streamlit run app.py
+```
+
+Open `http://127.0.0.1:8501` and keep the data source on **Browser extension**.
+
+5. Open `http://127.0.0.1:8765/tests/fixtures/cadence/cadence_filters_simultaneous.html`. It is fictional and must show CAN BU, Cybersecurity, NQ through NQ+3. Open only local fixture pages; do not navigate to IBM Sales Cloud.
+
+6. Open the installed extension popup, click **Verify configuration**, then click **Pair local receiver**. In the dashboard sidebar **Extension pairing** panel, confirm and approve the pending request.
+
+7. Return to the popup and verify every readiness row. Normal production **Start collection** remains gated and must not collect live pages.
+
+8. The automated M6.4 utility is the synthetic execution path. It uses the real background fixture-message route when Chrome exposes the extension popup API. If browser popup testing is unavailable, use the documented limitation and run:
+
+```bash
+.venv/bin/python scripts/verify_m5_5_acceptance.py
+```
+
+9. Review the isolated accepted snapshot at `/tmp/sales-dashboard-m64/data/synthetic_received.json`; production remains at `/tmp/sales-dashboard-m64/data/opportunities.json` and must stay absent. Switch the dashboard source and confirm the employee A/B/C/D/E scopes only with accepted isolated synthetic payloads.
+
+10. Cancellation: use **Stop collection** in the popup. A cancelled/partial/interrupted run must remain incomplete and must not replace a valid snapshot.
+
+11. Failed authentication: revoke paired credentials in the dashboard or send a wrong `X-Receiver-Token`; the receiver must return `401 unauthorized` and preserve the last valid snapshot.
+
+12. Invalid scope: wrong market, wrong offering, missing quarters, wrong origin, malformed payload, or oversized payload must be rejected. Verify no synthetic data appears in `opportunities.json`.
+
+13. Clear local test data:
+
+```bash
+rm -f /tmp/sales-dashboard-m64/data/synthetic_received.json \
+      /tmp/sales-dashboard-m64/data/opportunities.json \
+      /tmp/sales-dashboard-m64/data/.receiver_pairings.json
+```
+
+Remove `/tmp/sales-dashboard-m64` when the manual session is complete.
+
+## M6.3 collector execution status
+
+M6.3 wires the existing M5.3R Cadence orchestrator and M5.4R payload/popup modules into a trusted background execution layer. It is still production-gated. The normal popup **Start collection** action is blocked unless and until a future separately approved live-selector stage replaces the execution gate. It never navigates live Cadence, Opportunity, Team, or Product pages in this stage.
+
+Synthetic fixture execution is available only through the isolated trusted fixture message path used by tests. It requires explicit synthetic scope, exact fictional origin, matching pairing/configuration, exact fictional filters, and verified NQ through NQ+3 observations. Complete fixture runs submit one complete synthetic schema 3.0 payload to `127.0.0.1:8502/data`; cancelled, partial, failed, or interrupted runs do not submit or overwrite a valid production snapshot. Duplicate retry bodies preserve the same collection ID so the receiver remains idempotent.
+
+The dashboard continues to consume accepted schema 3.0 payloads with six employee views, Opportunity Team membership, Entire Team deduplication, existing financial semantics, product classification, partial indicators, and scoped reporting. The Collection scope table displays source, requested/observed filters, period mappings, scope completeness, and collection timestamp.
+
 ## Known limitations
-- M5.4R adds the extension popup, local employee-config import, read-only filter verification, persisted count-only progress, and a schema 3.0 payload adapter. Start remains gated: no collection, navigation, or receiver POST occurs until Cadence selectors are approved and Milestone 6 receiver hardening is complete. Exact Cadence selectors and Opportunity Team page behaviour remain **unverified**.
-- The existing `app.py` receiver still writes directly to production storage and is not hardened. The extension cannot reach it in this milestone; receiver security work and approval are required before collection is enabled.
+- Live ISC selector calibration, authorized production collection, and reconciliation against actual ISC records remain pending approved final acceptance. No live pilot session is currently scheduled, and no production evidence is claimed.
+- M6.5 live selector calibration and pilot testing are deferred pending explicit authorization. M6.4 and the sanitized structural review use synthetic/offline evidence only.
+- Exact live Cadence controls, period mapping, Opportunity Team navigation and completeness signals, and Products fields remain unverified. Production collection and submission remain gated; this verification did not change the gate.
+- Installed-popup browser messaging could not be exercised by the current Chrome/CDP environment. `verify_m6_4_acceptance.py` reported unavailable; only its independently labeled fixture fallback and the focused Node-to-real-receiver test passed.
 - Official quota attainment requires verified credited sales, which are not collected.
 - Unconverted non-CAD amounts are excluded and flagged.
 - Exported-report interactivity is verified through node parity tests and headless rendering, not scripted browser clicks.
+
+**Milestone 7 readiness:** offline M6 development and regression verification are complete with no known offline blockers. Milestone 7 implementation is not authorized by this handoff. Final live acceptance, selector calibration, production-record reconciliation, and any separate approval to activate production collection must happen first.
 
 ## Milestone 5 plan and integration requirements
 M5.1R scope correction and opportunity membership migration (done) -> M5.2R Opportunity Team extraction (done offline) -> M5.3R Cadence navigation, filters and collection orchestration (done offline) -> M5.4R popup, local configuration, progress and schema adapter (done; production gated) -> M5.5R offline end-to-end acceptance (complete offline; live collection remains gated).

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Cadence Collection Manager",
-  "version": "0.3",
+  "version": "0.4",
   "description": "Read-only Cadence configuration verification and locally persisted collection status.",
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": [

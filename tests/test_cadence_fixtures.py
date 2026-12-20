@@ -14,6 +14,7 @@ needs_chrome = pytest.mark.skipif(not NODE or not CHROME_EXE, reason="node or Ch
 REQUIRED = {
     "ISC homepage navigation": "cadence_isc_home",
     "simultaneous quarters": "cadence_filters_simultaneous",
+    "multiple quarters with refreshed results": "cadence_multi_quarter_refresh",
     "exclusive quarters": "cadence_filters_exclusive",
     "incorrect filters": "cadence_filters_wrong",
     "unverified filters": "cadence_filters_unverified",
@@ -56,6 +57,14 @@ def test_fixture_finds_cadence_navigation_and_verified_filters(tmp_path):
     assert result["link"]["ok"] is True
     assert result["verification"]["status"] == "verified"
     assert result["observed"]["quarters"] == ["NQ", "NQ+1", "NQ+2", "NQ+3"]
+
+
+@needs_chrome
+def test_multiple_quarter_fixture_refreshes_results_after_apply(tmp_path):
+    result = run_cadence_fixture("cadence_multi_quarter_refresh", tmp_path, apply_filters=True)
+    assert result["verification"]["status"] == "verified"
+    assert result["observed"]["quarters"] == ["NQ", "NQ+1", "NQ+2", "NQ+3"]
+    assert result["refreshCheck"] == {"refreshed": True, "stale": False, "reason": "table_signature_changed_or_initial_read"}
 
 
 @needs_chrome

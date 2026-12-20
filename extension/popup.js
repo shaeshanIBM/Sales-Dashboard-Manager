@@ -5,6 +5,19 @@ const PREFLIGHT_KEY = "configurationCheck";
 
 function showConfiguration(state) {
   if (!state) return;
+  const readiness = state.readiness || {};
+  const remediations = state.remediations || {};
+  const setReady = (id, value) => { byId(id).textContent = value ? "Ready" : "Failed"; };
+  setReady("readyConnectivity", readiness.receiver_connectivity);
+  setReady("readyPairing", readiness.receiver_pairing);
+  setReady("readyEmployees", readiness.employee_configuration);
+  setReady("readySchema", readiness.schema_compatibility);
+  setReady("readyCadence", readiness.cadence_scope);
+  setReady("readySelectors", readiness.approved_selector_configuration);
+  byId("readyProduction").textContent = readiness.production_readiness ? "Ready" : "GATED";
+  const failed = Object.entries(remediations).filter((entry) => entry[1]).map((entry) => entry[1]);
+  byId("readinessRemediation").textContent = failed.length ? failed.join(" ") : "Production readiness is complete.";
+  byId("readinessRemediation").className = `state ${readiness.production_readiness ? "good" : "warn"}`;
   byId("readiness").textContent = state.page_label || (state.page_ready ? "IBM Consulting Cadence detected" : "Cadence page not verified");
   const observed = state.observed_filters || {};
   byId("observedCons").textContent = `Observed: ${observed.ibm_cons_market || "not verified"}`;
@@ -74,13 +87,26 @@ byId("employeeFile").addEventListener("change", async (event) => {
 byId("start").addEventListener("click", async () => {
   try {
     const tab = await activeTab();
-    await chrome.runtime.sendMessage({ type: "start", tabId: tab.id });
+    const response = await chrome.runtime.sendMessage({ type: "start", tabId: tab.id });
+    if (!response || response.ok !== false) {
+      showProgress(SFPopupState.updateProgress(null, { status: "failed", stage: "Start", completeness: "incomplete", message: "Collection start did not receive an expected blocked response." }));
+    }
   } catch (_) {
     showProgress(SFPopupState.updateProgress(null, { status: "failed", stage: "Start", completeness: "incomplete", message: "Start failed. Nothing was collected or sent." }));
   }
 });
 
 byId("stop").addEventListener("click", () => chrome.runtime.sendMessage({ type: "stop" }));
+
+byId("pair").addEventListener("click", async () => {
+  byId("readinessRemediation").textContent = "Pairing in progress. Approve the request in the dashboard, then wait for credential pickup.";
+  try {
+    const result = await chrome.runtime.sendMessage({ type: "pair" });
+    byId("readinessRemediation").textContent = result.ok ? "Pairing complete. Credential received in the trusted extension context." : `Pairing failed: ${result.message || result.status}`;
+  } catch (_) {
+    byId("readinessRemediation").textContent = "Pairing failed. Check receiver connectivity and try again.";
+  }
+});
 
 chrome.storage.local.get([CONFIG_KEY, PROGRESS_KEY, PREFLIGHT_KEY]).then((stored) => {
   const config = SFPopupState.validateEmployeeConfig(stored[CONFIG_KEY]);

@@ -29,6 +29,18 @@ def production_payload_file() -> Path:
     return data_dir() / "opportunities.json"
 
 
+def synthetic_receiver_payload_file() -> Path:
+    return data_dir() / "synthetic_received.json"
+
+
+def receiver_secret_file() -> Path:
+    return data_dir() / ".receiver_secret"
+
+
+def receiver_pairings_file() -> Path:
+    return data_dir() / ".receiver_pairings.json"
+
+
 def production_classification_file() -> Path:
     return data_dir() / "security_products.json"  # existing Milestone 1 location
 

@@ -23,6 +23,45 @@ def call(module: str, fn: str, *args):
     return result["value"]
 
 
+def test_m63_production_gate_never_allows_force_start():
+    assert call("collector", "gateProduction", {}) == {
+        "ok": False,
+        "status": "blocked",
+        "reason": "production_collection_disabled_pending_approved_live_selectors",
+    }
+
+
+def test_m63_fixture_gate_requires_isolated_scope_and_complete_filters():
+    valid = {
+        "mode": "fixture", "sourceMode": "synthetic", "employeeFingerprint": "a" * 64,
+        "pairingCredential": "fictional-credential", "observedFilters": {
+            "ibm_cons_market": "CAN BU", "offering_market": "Cybersecurity",
+            "quarters": ["NQ", "NQ+1", "NQ+2", "NQ+3"],
+        },
+        "scope": {"confirmedByUser": True, "approvedOrigin": "https://fictional-org.lightning.force.com"},
+    }
+    assert call("collector", "gateFixture", valid)["ok"] is True
+    assert call("collector", "gateFixture", {**valid, "scope": {**valid["scope"], "approvedOrigin": "https://evil.example"}})["ok"] is False
+
+
+def test_m63_submission_retries_same_payload_and_reports_receiver_acceptance():
+    script = r"""
+const e=require('./extension/collector_execution.js');
+(async()=>{
+  const payload={schema_version:'3.0',metadata:{collection_id:'11111111-1111-4111-8111-111111111111'},opportunities:[],opportunity_memberships:[],products:[]};
+  let calls=0; const bodies=[];
+  const fetchImpl=async (url,opts)=>{calls++;bodies.push(opts.body);if(calls===1)return {status:503,json:async()=>({status:'receiver_unavailable'})};return {status:201,json:async()=>({status:'stored'})};};
+  const out=await e.submitPayload(payload,'fictional-credential',fetchImpl,{retries:2});
+  process.stdout.write(JSON.stringify({out,calls,sameBody:bodies[0]===bodies[1],fixedUrl:calls>0}));
+})();
+"""
+    proc = subprocess.run([NODE, "-e", script], capture_output=True, text=True, cwd=ROOT, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads(proc.stdout)
+    assert data["out"] == {"accepted": True, "status": "stored", "http_status": 201}
+    assert data["calls"] == 2 and data["sameBody"] is True
+
+
 def test_filter_verification_distinguishes_unobserved_mismatch_and_verified():
     requested = {"ibm_cons_market": "CAN BU", "offering_market": "Cybersecurity", "relative_quarters": ["NQ", "NQ+1", "NQ+2", "NQ+3"]}
     assert call("cadence", "verifyRequestedFilters", requested, {}).get("status") == "unverified"

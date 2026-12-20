@@ -247,6 +247,25 @@ def test_production_without_employee_config_shows_setup_message_not_crash():
     assert "$" not in kpi_html(at)
 
 
+def test_clear_local_sales_data_requires_confirmation_and_preserves_configuration(write_production_employees):
+    write_production_employees()
+    paths.production_payload_file().write_text(json.dumps({"schema_version": "1.0", "opportunities": []}))
+    paths.production_payload_file().with_suffix(".csv").write_text("legacy export")
+    paths.production_targets_file().write_text(json.dumps({"years": {}}))
+    paths.production_classification_file().write_text(json.dumps({}))
+    employee_config = paths.production_employees_file().read_bytes()
+    at = new_app().run()
+    clear_button = next(button for button in at.sidebar.button if button.key == "clear_local_sales_data")
+    assert clear_button.disabled
+    at.sidebar.checkbox(key="confirm_clear_sales_data").check().run()
+    next(button for button in at.sidebar.button if button.key == "clear_local_sales_data").click().run()
+    assert not paths.production_payload_file().exists()
+    assert not paths.production_payload_file().with_suffix(".csv").exists()
+    assert paths.production_employees_file().read_bytes() == employee_config
+    assert paths.production_targets_file().exists()
+    assert paths.production_classification_file().exists()
+
+
 def test_production_empty_state_shows_selector_waiting_message_and_no_values(write_production_employees):
     write_production_employees()
     at = new_app().run()

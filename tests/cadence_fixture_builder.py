@@ -34,9 +34,27 @@ def catalogue() -> dict[str, str]:
     ids = ["006FICT00000001", "006FICT00000002", "006FICT00000003", "006FICT00000004"]
     canonical = [ids[0] + "AAA", ids[1] + "AAA", ids[2] + "AAA", ids[3] + "AAA"]
     q = ["NQ", "NQ+1", "NQ+2", "NQ+3"]
+    refresh_fixture = shell(
+        '<button type="button" data-fixture-apply>Apply filters</button>'
+        '<div data-fixture-refresh-status>Waiting</div>'
+        + opportunity_table(f'<tr><td><a href="/lightning/r/Opportunity/{canonical[0]}/view">Stale Fictional Row</a></td><td>Fictional Account</td><td>Proposal</td><td>CAD 10,000</td><td>2027-03-31</td></tr>'),
+        {"ibm_cons_market": "CAN BU", "offering_market": "Cybersecurity"}, q,
+    )
+    refresh_fixture = refresh_fixture.replace(
+        "</body>",
+        '<script>document.querySelector("[data-fixture-apply]").addEventListener("click",function(){'
+        'document.querySelector("[data-fixture-refresh-status]").textContent="Refreshing";'
+        'document.querySelector("table[aria-label=\\\"Cadence Opportunities\\\"]").setAttribute("data-loading","true");'
+        'setTimeout(function(){var body=document.querySelector("table[aria-label=\\\"Cadence Opportunities\\\"] tbody");'
+        'body.innerHTML="<tr><td><a href=\\\"/lightning/r/Opportunity/' + canonical[0] + '/view\\\">Refreshed Fictional Row</a></td>'
+        '<td>Fictional Account</td><td>Proposal</td><td>CAD 10,000</td><td>2027-03-31</td></tr>";'
+        'document.querySelector("table[aria-label=\\\"Cadence Opportunities\\\"]").removeAttribute("data-loading");'
+        'document.querySelector("[data-fixture-refresh-status]").textContent="Refreshed";},80);});</script></body>',
+    )
     return {
         "cadence_isc_home": shell('<h1>ISC Fictional Home</h1><a href="/lightning/r/Cadence/Fictitious/view">IBM Consulting Cadence</a>'),
         "cadence_filters_simultaneous": shell(opportunity_table(''), {"ibm_cons_market": "CAN BU", "offering_market": "Cybersecurity"}, q),
+        "cadence_multi_quarter_refresh": refresh_fixture,
         "cadence_filters_exclusive": shell(opportunity_table(''), {"ibm_cons_market": "CAN BU", "offering_market": "Cybersecurity"}, ["NQ"]),
         "cadence_filters_wrong": shell(opportunity_table(''), {"ibm_cons_market": "USA BU", "offering_market": "Cybersecurity"}, q),
         "cadence_filters_unverified": shell(opportunity_table('')), 

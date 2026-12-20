@@ -263,6 +263,11 @@
       verification_status: result.verification_status,
       extracted_at: result.extracted_at,
       source: "opportunity_team",
+      verification_evidence: {
+        complete: result.complete === true,
+        members_read: Number(result.diagnostics && result.diagnostics.members_read || 0),
+        extraction_status: result.status,
+      },
       diagnostics: "extraction=" + result.status + (result.reasons.length ? "; " + result.reasons.join(", ") : ""),
     };
     if (Object.keys(roles).length) rec.member_roles = roles;

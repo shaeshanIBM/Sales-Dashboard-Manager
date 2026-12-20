@@ -41,6 +41,19 @@
   </header>
 
   <section>
+    <h2>Production readiness</h2>
+    <div class="row"><span>Receiver connectivity</span><strong id="readyConnectivity">Failed</strong></div>
+    <div class="row"><span>Receiver pairing</span><strong id="readyPairing">Failed</strong></div>
+    <div class="row"><span>Employee configuration</span><strong id="readyEmployees">Failed</strong></div>
+    <div class="row"><span>Schema compatibility</span><strong id="readySchema">Failed</strong></div>
+    <div class="row"><span>Cadence scope verification</span><strong id="readyCadence">Failed</strong></div>
+    <div class="row"><span>Approved selector configuration</span><strong id="readySelectors">Failed</strong></div>
+    <div class="row"><span>Production readiness</span><strong id="readyProduction">GATED</strong></div>
+    <div id="readinessRemediation" class="state warn">Pair the receiver and verify local configuration before production collection.</div>
+    <div class="actions"><button id="pair" class="primary">Pair local receiver</button></div>
+  </section>
+
+  <section>
     <h2>Cadence filters</h2>
     <div class="filters">
       <div class="filter"><label>IBM Cons Market</label><strong>Required: CAN BU</strong><strong id="observedCons">Observed: not verified</strong></div>
