@@ -25,6 +25,8 @@ from dashboard.receiver import (
     clear_local_sales_data,
     create_receiver_server,
     list_pending_pairings,
+    pairing_summary,
+    reset_unreadable_pairing_store,
     rotate_pairing_credentials,
     rotate_receiver_secret,
 )
@@ -38,7 +40,8 @@ from dashboard.datasets import (
     STATUS_OK,
     STATUS_SETUP_REQUIRED,
     TEAM_ENTITY_ID,
-    load_dataset,
+    dataset_signature,
+    load_dataset_cached,
     targets_for_year,
 )
 from dashboard.metrics import AmountBasis
@@ -73,17 +76,28 @@ def start_receiver():
 # ------------------------------------------------------------------ styling / small renderers
 st.markdown(
     f"""<style>
-.kpi{{background:#fff;border:1px solid #e0e0e0;border-top:3px solid {IBM_BLUE};padding:10px 14px;margin-bottom:10px;min-height:112px}}
-.kpi.secondary{{border-top-color:{GREY};min-height:96px}}
-.kpi-l{{font-size:12px;color:#525252}}.kpi-v{{font-size:24px;line-height:1.25;color:#161616;word-break:break-word}}
-.kpi-n{{font-size:11px;color:#525252;margin-top:2px}}
+.kpi{{background:#fff;border:1px solid #e0e0e0;border-top:3px solid {IBM_BLUE};padding:12px 14px;margin-bottom:12px;min-height:116px;box-shadow:0 1px 2px rgba(0,0,0,0.04)}}
+.kpi.secondary{{border-top-color:{GREY};min-height:100px}}
+.kpi-l{{font-size:12px;font-weight:600;color:#525252;letter-spacing:0.3px;text-transform:uppercase}}
+.kpi-v{{font-size:24px;font-weight:600;line-height:1.3;color:#161616;word-break:break-word;margin:4px 0 2px 0}}
+.kpi-n{{font-size:11px;color:#525252;line-height:1.3}}
 .kpi.unavailable .kpi-v,.kpi.not_configured .kpi-v{{color:#6f6f6f;font-size:18px}}
-.kpi.partial .kpi-n{{color:#8e6a00}}.kpi.good .kpi-v{{color:#198038}}
-.badge{{display:inline-block;padding:2px 10px;font-size:12px;font-weight:600;margin-right:6px;border:1px solid}}
-.badge.success{{background:#defbe6;color:#044317;border-color:#24a148}}.badge.warning{{background:#fff8e1;color:#684e00;border-color:#f1c21b}}
-.badge.error{{background:#fff1f1;color:#750e13;border-color:#da1e28}}.badge.info{{background:#edf5ff;color:#002d9c;border-color:#78a9ff}}
-.sel-banner{{background:#edf5ff;border-left:4px solid {IBM_BLUE};padding:8px 14px;margin:4px 0 12px 0;font-size:15px}}
-.hdr-meta{{color:#525252;font-size:13px}}
+.kpi.partial{{border-top-color:#f1c21b}}
+.kpi.partial .kpi-n{{color:#8e6a00}}
+.kpi.good .kpi-v{{color:#198038}}
+.badge{{display:inline-block;padding:3px 10px;font-size:11px;font-weight:600;margin-right:6px;border:1px solid;border-radius:2px;letter-spacing:0.3px}}
+.badge.success{{background:#defbe6;color:#044317;border-color:#24a148}}
+.badge.warning{{background:#fff8e1;color:#684e00;border-color:#f1c21b}}
+.badge.error{{background:#fff1f1;color:#750e13;border-color:#da1e28}}
+.badge.info{{background:#edf5ff;color:#002d9c;border-color:#78a9ff}}
+.badge.neutral{{background:#f4f4f4;color:#525252;border-color:#8d8d8d}}
+.sel-banner{{background:#edf5ff;border-left:4px solid {IBM_BLUE};padding:10px 16px;margin:6px 0 14px 0;font-size:15px;line-height:1.4}}
+.hdr-meta{{color:#525252;font-size:13px;line-height:1.6;margin-bottom:6px}}
+.scope-callout{{background:#f4f4f4;border-left:3px solid #8d8d8d;padding:8px 12px;font-size:12px;color:#525252;margin-bottom:12px}}
+@media (max-width: 1200px) {{
+    .kpi-v {{ font-size: 20px; }}
+    .kpi {{ min-height: 124px; padding: 10px 12px; }}
+}}
 </style>""",
     unsafe_allow_html=True,
 )
@@ -133,43 +147,84 @@ st.sidebar.header("Data source")
 source_label = st.sidebar.radio("Load from", list(SOURCE_LABELS), key="data_source")
 source = SOURCE_LABELS[source_label]
 if source == SOURCE_PRODUCTION:
-    start_receiver()
+    try:
+        start_receiver()
+    except (OSError, RuntimeError, ValueError):
+        # Details are withheld: they can contain local paths or configuration values.
+        st.sidebar.error("**Local receiver unavailable.** It could not start (for example, port 8502 is already in use or "
+                         "its local configuration is invalid). The stored snapshot is still displayed, but no extension "
+                         "submission can be received until this is resolved. No sample data is substituted.")
     st.sidebar.caption("Authenticated receiver: 127.0.0.1:8502. Extension submission remains gated pending approved production validation.")
     with st.sidebar.expander("Local production sales data"):
         st.caption("Clear accepted production opportunity data and legacy receiver exports only. Employee settings, targets, product classifications, synthetic data, and the receiver secret are preserved.")
         clear_confirmed = st.checkbox("Confirm clear production sales data", key="confirm_clear_sales_data")
         if st.button("Clear local sales data", key="clear_local_sales_data", disabled=not clear_confirmed):
-            clear_local_sales_data()
-            st.rerun()
+            try:
+                clear_local_sales_data()
+            except OSError:
+                st.error("Local sales data could not be cleared. Check the data folder permissions and try again.")
+            else:
+                st.rerun()
         rotate_confirmed = st.checkbox("Confirm revoke receiver secret", key="confirm_rotate_receiver_secret")
         if st.button("Revoke receiver secret", key="rotate_receiver_secret", disabled=not rotate_confirmed):
-            rotate_receiver_secret()
-            st.rerun()
+            try:
+                rotate_receiver_secret()
+            except OSError:
+                st.error("The receiver secret could not be replaced. Check the data folder permissions and try again.")
+            else:
+                st.rerun()
 
     with st.sidebar.expander("Extension pairing"):
         st.caption("Only this dashboard can approve a pending extension pairing. The issued credential expires automatically.")
-        pending = list_pending_pairings()
-        if pending:
-            pairing_ids = [item["pairing_id"] for item in pending]
-            selected_pairing = st.selectbox("Pending pairing", pairing_ids, key="pending_pairing_id")
-            pair_confirmed = st.checkbox("Confirm this pairing request", key="confirm_extension_pairing")
-            if st.button("Approve pairing", key="approve_extension_pairing", disabled=not pair_confirmed):
+        try:
+            pending = list_pending_pairings()
+            summary = pairing_summary()
+        except OSError:
+            # Fail closed: the receiver refuses paired credentials while the store is unreadable.
+            st.error("**The pairing store is unreadable.** Paired extension credentials are refused until it is reset. "
+                     "Resetting revokes every pairing; the extension must then be paired again.")
+            reset_confirmed = st.checkbox("Confirm reset of the pairing store", key="confirm_reset_pairing_store")
+            if st.button("Reset pairing store", key="reset_pairing_store", disabled=not reset_confirmed):
                 try:
-                    approve_pairing(selected_pairing)
-                    st.success("Pairing approved. Return to the extension popup to complete credential pickup.")
-                except ValueError as exc:
-                    st.error(str(exc))
+                    reset_unreadable_pairing_store()
+                except OSError:
+                    st.error("The pairing store could not be reset. Check the data folder permissions and try again.")
+                else:
+                    st.rerun()
+            pending, summary = [], None
+        if summary is not None:
+            st.caption(f"Credentials — active: {summary['active']}, expired: {summary['expired']}, "
+                       f"revoked: {summary['revoked']}; pending requests: {summary['pending']}.")
+            if summary["active"] == 0:
+                st.caption("No active paired credential. Pair the extension before submitting a collection.")
+            if pending:
+                pairing_ids = [item["pairing_id"] for item in pending]
+                selected_pairing = st.selectbox("Pending pairing", pairing_ids, key="pending_pairing_id")
+                pair_confirmed = st.checkbox("Confirm this pairing request", key="confirm_extension_pairing")
+                if st.button("Approve pairing", key="approve_extension_pairing", disabled=not pair_confirmed):
+                    try:
+                        approve_pairing(selected_pairing)
+                        st.success("Pairing approved. Return to the extension popup to complete credential pickup.")
+                    except ValueError:
+                        st.error("The pairing request is missing or has expired. Start pairing again from the extension popup.")
+                    except OSError:
+                        st.error("The pairing could not be approved because the pairing store is unavailable.")
+                    st.rerun()
+            else:
+                st.caption("No pending pairing request. Start pairing from the extension popup.")
+            revoke_confirmed = st.checkbox("Confirm revoke paired extension credentials", key="confirm_revoke_pairings")
+            if st.button("Revoke paired credentials", key="revoke_paired_credentials", disabled=not revoke_confirmed):
+                try:
+                    count = rotate_pairing_credentials()
+                    st.warning(f"Revoked {count} paired credential(s).")
+                except OSError:
+                    st.error("Paired credentials could not be revoked because the pairing store is unavailable.")
                 st.rerun()
-        else:
-            st.caption("No pending pairing request. Start pairing from the extension popup.")
-        revoke_confirmed = st.checkbox("Confirm revoke paired extension credentials", key="confirm_revoke_pairings")
-        if st.button("Revoke paired credentials", key="revoke_paired_credentials", disabled=not revoke_confirmed):
-            count = rotate_pairing_credentials()
-            st.warning(f"Revoked {count} paired credential(s).")
-            st.rerun()
 
 plan_year = st.session_state.get("plan_year", DEFAULT_PLAN_YEAR)
-ds = load_dataset(source, plan_year if isinstance(plan_year, int) else DEFAULT_PLAN_YEAR)
+# An unchanged production snapshot is reused between reruns (employee toggles, filters, sorting); the cache key is a
+# digest of the content of every input file, so a new snapshot, targets, classification or configuration reloads.
+ds = load_dataset_cached(source, plan_year if isinstance(plan_year, int) else DEFAULT_PLAN_YEAR)
 years = ds.known_years()
 st.sidebar.selectbox("Plan year", years, index=years.index(ds.plan_year), key="plan_year")
 basis_label = st.sidebar.radio("Amount basis", list(BASIS_LABELS), key="basis",
@@ -207,15 +262,31 @@ with h1:
     sel_name = vm.view_label(ds, selected_view) if selected_view else "No employee configuration"
     src_name = "Sample data (synthetic)" if ds.is_sample else "Browser extension (local receiver)"
     collected = ds.collected_at or "Not yet collected"
+    collected_label = "Collected" if ds.is_sample else "Last successful collection"
+    fresh_badge_text, fresh_badge_level = vm.data_freshness_badge(ds)
     st.markdown(
         f'<div class="hdr-meta"><b>View:</b> {esc(sel_name)} &nbsp;|&nbsp; <b>Plan year:</b> FY{ds.plan_year} &nbsp;|&nbsp; '
-        f'<b>Data source:</b> {esc(src_name)} &nbsp;|&nbsp; <b>Collected:</b> {esc(collected)}</div>'
-        + badge(collection.label, collection.level) + (badge("SAMPLE DATA", "warning") if ds.is_sample else ""),
+        f'<b>Data source:</b> {esc(src_name)} &nbsp;|&nbsp; <b>{collected_label}:</b> {esc(collected)}</div>'
+        + badge(collection.label, collection.level)
+        + badge(fresh_badge_text, fresh_badge_level)
+        + (badge("SAMPLE DATA", "warning") if ds.is_sample else ""),
         unsafe_allow_html=True,
     )
+    st.caption("Cadence Window: 4 Rolling Quarters (NQ–NQ+3) · Reporting Scope: FY" + str(ds.plan_year) + " (Close dates Jan 1 – Dec 31)")
+    if source == SOURCE_PRODUCTION:
+        for level, text in vm.refresh_notices(ds):
+            (st.warning if level == "warning" else st.info)(text)
 with h2:
     if source == SOURCE_PRODUCTION:
-        st.button("Refresh", key="refresh_main", help="Reload the latest data received from the browser extension.")
+        if st.button("Refresh", key="refresh_main", help="Reload the latest data received from the browser extension."):
+            from dashboard.datasets import clear_dataset_cache
+            clear_dataset_cache()
+            st.session_state["_flash_refresh"] = "Dashboard refreshed from the latest snapshot."
+            st.rerun()
+
+flash_refresh = st.session_state.pop("_flash_refresh", None)
+if flash_refresh:
+    st.success(flash_refresh)
 
 # ------------------------------------------------------------------ employee selector
 if ds.has_employees:
@@ -223,7 +294,14 @@ if ds.has_employees:
     st.radio("Employee Sales View", [o.view_id for o in view_opts], format_func=lambda v: vm.view_label(ds, v),
              horizontal=True, key="view_id", label_visibility="collapsed")
     selected_view = st.session_state["view_id"]
-    st.markdown(f'<div class="sel-banner">Selected view: <b>{esc(vm.view_label(ds, selected_view))}</b></div>', unsafe_allow_html=True)
+    role_tag = vm.view_role_title(ds, selected_view)
+    scope_note = vm.view_scope_help(ds, selected_view)
+    st.markdown(
+        f'<div class="sel-banner">Selected view: <b>{esc(vm.view_label(ds, selected_view))}</b> &nbsp; '
+        f'{badge(role_tag, "info")}'
+        f'<div style="font-size:12px;color:#525252;margin-top:4px;">{esc(scope_note)}</div></div>',
+        unsafe_allow_html=True,
+    )
 
 # ------------------------------------------------------------------ non-data states
 if ds.status != STATUS_OK:
@@ -279,10 +357,11 @@ if not collection.is_complete:
 if not scope:
     st.info("No opportunities are associated with this view through verified Opportunity Team membership.")
 kpis = vm.build_kpis(ds, selected_view, annual, scope, basis, collection)
-render_cards(kpis["primary"])
+render_cards(kpis["primary"][:5], per_row=5)
+render_cards(kpis["primary"][5:], per_row=3)
 st.markdown(f"**Official quota attainment:** {vm.official_quota_text(annual)}")
 st.markdown(f"**Associated closed-won ÷ annual sales quota:** {vm.proxy_text(annual)}")
-with st.expander("Additional metrics", expanded=False):
+with st.expander("Additional financial & product metrics", expanded=False):
     render_cards(kpis["secondary"], per_row=3, secondary=True)
 st.caption("Associated figures reflect Opportunity Team membership, not credited sales. Pipeline target attainment is not "
            "official sales quota attainment. " + vm.qualified_stage_assumption_text())
@@ -335,6 +414,13 @@ def _navigate_from_table():
         st.session_state["view_id"] = order[rows[0]]
 
 
+indiv_sum = sum(m.open_pipeline for m in result.employee_metrics)
+overlap = round(indiv_sum - result.team_metrics.open_pipeline, 2)
+tc1, tc2, tc3 = st.columns(3)
+tc1.metric("Sum of Individual Open Pipelines", vm.fmt_cad(indiv_sum), help="Total of all individual employee open pipelines. Contains overlap from shared accounts.")
+tc2.metric("Entire Team (Deduplicated)", vm.fmt_cad(result.team_metrics.open_pipeline), help="Deduplicated union of team open pipeline. Shared opportunities are counted once.")
+tc3.metric("Overlapping Associated Pipeline", vm.fmt_cad(overlap), help="Pipeline value shared between multiple team members on joint opportunities.")
+
 cmp_df = pd.DataFrame([{k: v for k, v in r.items() if not k.startswith("_")} for r in c_rows])
 
 
@@ -352,8 +438,6 @@ st.caption("Select a row to open that employee's view. Individual totals can ove
            "employees; the Entire Team row is the deduplicated union, not the sum of the rows above it. "
            "N/A means the value cannot be calculated (for example, no target is configured). Official quota attainment is "
            "unavailable until verified sales credit is provided.")
-indiv_sum = sum(m.open_pipeline for m in result.employee_metrics)
-overlap = round(indiv_sum - result.team_metrics.open_pipeline, 2)
 st.info(f"Sum of the individual open pipelines: {vm.fmt_cad(indiv_sum)} · Entire Team (deduplicated): "
         f"{vm.fmt_cad(result.team_metrics.open_pipeline)} · Overlapping associated pipeline: {vm.fmt_cad(overlap)}.")
 
@@ -582,7 +666,9 @@ else:
     st.info("Contains the deduplicated Entire Team dataset with an in-report employee selector. The currently selected amount basis "
             "and filters become the starting state.")
     authorised = st.checkbox("I understand this file contains underlying team data and I am authorised to share it.", key="team_export_ack")
-sig = (ds.source, ds.plan_year, report_scope, selected_view, basis.value, filters, collection.code)
+# The signature includes a digest of the data, targets, classification and configuration the report was built from,
+# so a prepared report is never offered for a dashboard whose underlying data has since changed.
+sig = (dataset_signature(ds), ds.source, ds.plan_year, report_scope, selected_view, basis.value, filters, collection.code)
 if st.button("Prepare report", key="prepare_report", disabled=not authorised):
     st.session_state["report"] = {
         "sig": sig,

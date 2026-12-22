@@ -137,10 +137,14 @@ def product_summary(
     for o in opportunities:
         for p in o.products:
             name = p.product_name.strip()
-            r = rows.setdefault(name, {"Product": name, "Lines": 0, "Total": 0.0, "_clients": set(), "_opps": set()})
+            r = rows.setdefault(name, {"Product": name, "Lines": 0, "Total": 0.0, "_unavailable": False, "_clients": set(), "_opps": set()})
             r["Lines"] += 1
-            amt = p.cad_amount if p.cad_amount is not None else (p.original_amount if p.original_currency.upper() == "CAD" else 0.0)
-            r["Total"] += float(amt or 0.0)
+            amt = p.cad_amount if p.cad_amount is not None else (
+                p.original_amount if (p.original_currency or "").upper() == "CAD" else None)
+            if amt is None:
+                r["_unavailable"] = True  # an unavailable amount is never counted as zero
+            else:
+                r["Total"] += float(amt)
             r["_clients"].add(o.account_name)
             r["_opps"].add(o.name)
     out = []
@@ -151,7 +155,7 @@ def product_summary(
             "Opportunities": "; ".join(sorted(r["_opps"])),
             "Status": cls.status(name),
             "Lines": r["Lines"],
-            "Total": round(r["Total"], 2),
+            "Total": None if r["_unavailable"] else round(r["Total"], 2),
             "Security": name in cls.security or (not cls.security_decided(name) and "security" in name.lower()),
             "OEM": name in cls.oem,
         })

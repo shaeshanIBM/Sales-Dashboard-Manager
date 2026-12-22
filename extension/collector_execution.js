@@ -34,6 +34,13 @@
     return { ok: true };
   }
 
+  // Only controlled, snake_case reason codes may leave this module; anything else (for example a raw network
+  // or runtime error message that could echo a URL, token, or data) becomes a generic code.
+  function safeReason(error, fallback) {
+    const message = error && typeof error.message === "string" ? error.message : "";
+    return /^[a-z0-9_]{1,64}$/.test(message) ? message : (fallback || "fixture_execution_failed");
+  }
+
   async function submitPayload(payload, credential, fetchImpl, options) {
     const fetcher = fetchImpl || (typeof fetch === "function" ? fetch : null);
     if (!fetcher) throw new Error("receiver_fetch_unavailable");
@@ -43,12 +50,20 @@
     let lastError = null;
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
-        const response = await fetcher(RECEIVER_URL + "/data", {
-          method: "POST",
-          cache: "no-store",
-          headers: { "Content-Type": "application/json", "X-Receiver-Token": credential },
-          body: JSON.stringify(payload),
-        });
+        let response;
+        try {
+          response = await fetcher(RECEIVER_URL + "/data", {
+            method: "POST",
+            cache: "no-store",
+            headers: { "Content-Type": "application/json", "X-Receiver-Token": credential },
+            body: JSON.stringify(payload),
+          });
+        } catch (_) {
+          // The receiver is down, unreachable, or the connection was interrupted. Transient: eligible for retry.
+          const unreachable = new Error("receiver_unreachable");
+          unreachable.retryable = true;
+          throw unreachable;
+        }
         let body = null;
         try { body = await response.json(); } catch (_) {}
         if (response.status === 201 || response.status === 200) {
@@ -57,9 +72,13 @@
           }
           throw new Error("receiver_response_not_accepted");
         }
-        throw new Error(body && body.status ? `receiver_${body.status}` : `receiver_http_${response.status}`);
+        const rejected = new Error(safeReason(body && body.status ? new Error(`receiver_${body.status}`) : null, `receiver_http_${response.status}`));
+        // Only server-side/transient failures are retried. A 4xx (invalid, unauthorized, rejected) will not change.
+        rejected.retryable = response.status >= 500;
+        throw rejected;
       } catch (error) {
         lastError = error;
+        if (!error || error.retryable !== true) break;
         if (attempt < retries) await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
       }
     }
@@ -150,7 +169,7 @@
         return { status: "completed", ok: true, receiver: submission, payload_id: payload.metadata.collection_id, result };
       } catch (error) {
         interrupted = true;
-        return { status: "failed", ok: false, reason: error && error.message ? error.message : "fixture_execution_failed" };
+        return { status: "failed", ok: false, reason: safeReason(error) };
       } finally {
         active = false;
       }
@@ -159,5 +178,5 @@
     return { runFixture, cancel, isActive: () => active, wasInterrupted: () => interrupted };
   }
 
-  return { gateProduction, gateFixture, submitPayload, createController, FICTIONAL_ORIGIN, RECEIVER_URL };
+  return { gateProduction, gateFixture, submitPayload, createController, safeReason, FICTIONAL_ORIGIN, RECEIVER_URL };
 });

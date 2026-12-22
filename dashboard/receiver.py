@@ -45,10 +45,18 @@ _INGEST_LOCK = threading.RLock()
 _PAIRING_TTL_SECONDS = 10 * 60
 _PAIRING_CREDENTIAL_TTL_SECONDS = 24 * 60 * 60
 _PENDING_DELIVERY: Dict[str, str] = {}
+MAX_RECENT_COLLECTIONS = 50
+_MAX_STATUS_REASON = 200
+_FAILURE_OUTCOMES = ("rejected", "stale", "storage_unavailable")
+_SUCCESS_OUTCOMES = ("stored", "duplicate")
 
 
 class ReceiverValidationError(ValueError):
     """A request failed the schema-3 ingestion contract."""
+
+
+class StaleSubmission(ReceiverValidationError):
+    """A submission is older than the stored snapshot and must not replace it."""
 
 
 def _private_directory(directory: Path) -> None:
@@ -227,6 +235,12 @@ def pairing_status(pairing_id: str, pairing_nonce: str) -> Dict[str, str]:
         if not hmac.compare_digest(str(item.get("nonce_sha256", "")), nonce_hash):
             raise ValueError("Invalid pairing nonce")
         if item.get("status") == "pending":
+            try:
+                expires = dt.datetime.fromisoformat(str(item.get("expires_at", "")))
+            except ValueError:
+                expires = None
+            if expires is None or expires <= dt.datetime.now(dt.timezone.utc):
+                raise ValueError("Pairing request has expired")
             return {"status": "pending"}
         if item.get("status") != "approved":
             raise ValueError("Pairing request is not approved")
@@ -260,6 +274,42 @@ def revoke_pairing_credentials(pairing_id: Optional[str] = None) -> int:
 def rotate_pairing_credentials() -> int:
     """Revoke all current application pairing credentials; a new credential requires pairing again."""
     return revoke_pairing_credentials()
+
+
+def pairing_summary() -> Dict[str, int]:
+    """Counts of pairing records for operator diagnostics; never includes identifiers, secrets, or hashes."""
+    now = dt.datetime.now(dt.timezone.utc)
+    summary = {"active": 0, "expired": 0, "revoked": 0, "pending": 0}
+    with _INGEST_LOCK:
+        store = _pairing_store()
+        for item in store["credentials"]:
+            if item.get("revoked"):
+                summary["revoked"] += 1
+                continue
+            try:
+                expires = dt.datetime.fromisoformat(str(item.get("expires_at", "")))
+            except ValueError:
+                summary["expired"] += 1
+                continue
+            summary["active" if expires > now else "expired"] += 1
+        summary["pending"] = len(list_pending_pairings())
+    return summary
+
+
+def reset_unreadable_pairing_store() -> bool:
+    """Replace an unreadable pairing store with an empty one (fail-closed: every pairing is revoked).
+
+    Returns False, without touching anything, when the store is readable.
+    """
+    with _INGEST_LOCK:
+        try:
+            _pairing_store()
+            return False
+        except OSError:
+            pass
+        _save_pairing_store({"pairings": [], "credentials": []})
+        _PENDING_DELIVERY.clear()
+    return True
 
 
 def valid_pairing_credential(token: str) -> bool:
@@ -615,6 +665,14 @@ def _reject_json_constant(_value):
     raise ValueError("Non-standard JSON numeric constant")
 
 
+def _parse_instant(value: Any) -> Optional[dt.datetime]:
+    try:
+        parsed = dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None and parsed.utcoffset() is not None else None
+
+
 def _persist(payload: Dict[str, Any], mode: str) -> str:
     """Atomically replace only the selected source's snapshot and retain bounded replay metadata."""
     target = paths.synthetic_receiver_payload_file() if mode == "synthetic" else paths.production_payload_file()
@@ -622,18 +680,26 @@ def _persist(payload: Dict[str, Any], mode: str) -> str:
     digest = hashlib.sha256(_json_bytes(payload)).hexdigest()
     with _INGEST_LOCK:
         recent = []
+        previous_collected_at = None
         if target.exists():
             try:
                 previous = json.loads(target.read_text(encoding="utf-8"))
                 recent = list((previous.get("_receiver") or {}).get("recent_collections") or [])
+                previous_collected_at = _parse_instant((previous.get("metadata") or {}).get("collected_at"))
             except (OSError, ValueError, AttributeError, TypeError):
                 recent = []
+                previous_collected_at = None
         for item in recent:
             if isinstance(item, dict) and item.get("collection_id") == collection_id:
                 if item.get("sha256") == digest:
                     return "duplicate"
                 raise ReceiverValidationError("Collection ID has already been used with different content")
+        incoming_collected_at = _parse_instant(payload["metadata"].get("collected_at"))
+        if (previous_collected_at is not None and incoming_collected_at is not None
+                and incoming_collected_at < previous_collected_at):
+            raise StaleSubmission("Submission is older than the stored snapshot and was not applied")
         recent.append({"collection_id": collection_id, "sha256": digest})
+        recent = recent[-MAX_RECENT_COLLECTIONS:]
         stored = dict(payload)
         stored["_receiver"] = {
             "received_at": dt.datetime.now(dt.timezone.utc).isoformat(),
@@ -642,6 +708,56 @@ def _persist(payload: Dict[str, Any], mode: str) -> str:
         }
         _atomic_replace(target, _json_bytes(stored))
     return "stored"
+
+
+def _clean_status_entry(entry: Any) -> Dict[str, Any]:
+    """Keep only well-typed, bounded, non-confidential status fields."""
+    clean: Dict[str, Any] = {}
+    if not isinstance(entry, dict):
+        return clean
+    attempt = entry.get("last_attempt")
+    if (isinstance(attempt, dict) and isinstance(attempt.get("at"), str)
+            and attempt.get("outcome") in _FAILURE_OUTCOMES + _SUCCESS_OUTCOMES):
+        clean["last_attempt"] = {
+            "at": attempt["at"][:64],
+            "outcome": attempt["outcome"],
+            "reason": str(attempt.get("reason", ""))[:_MAX_STATUS_REASON],
+        }
+    success = entry.get("last_success")
+    if isinstance(success, dict) and isinstance(success.get("at"), str):
+        clean["last_success"] = {key: str(success.get(key, ""))[:64] for key in ("at", "collection_id", "collected_at")}
+    return clean
+
+
+def read_receiver_status() -> Dict[str, Dict[str, Any]]:
+    """Sanitized outcome of the latest authenticated submissions; tolerant of a missing or corrupt file."""
+    try:
+        value = json.loads(paths.receiver_status_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError, RecursionError):
+        return {}
+    if not isinstance(value, dict):
+        return {}
+    return {mode: _clean_status_entry(value.get(mode)) for mode in ("production", "synthetic")
+            if _clean_status_entry(value.get(mode))}
+
+
+def record_submission_outcome(mode: str, outcome: str, reason: str = "",
+                              collection_id: str = "", collected_at: str = "") -> None:
+    """Record the outcome of an authenticated submission. Never raises and never stores submitted content."""
+    if mode not in ("production", "synthetic") or outcome not in _FAILURE_OUTCOMES + _SUCCESS_OUTCOMES:
+        return
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    try:
+        with _INGEST_LOCK:
+            current = read_receiver_status()
+            entry = current.get(mode, {})
+            entry["last_attempt"] = {"at": now, "outcome": outcome, "reason": reason[:_MAX_STATUS_REASON]}
+            if outcome == "stored":
+                entry["last_success"] = {"at": now, "collection_id": collection_id, "collected_at": collected_at}
+            current[mode] = entry
+            _atomic_replace(paths.receiver_status_file(), _json_bytes(current))
+    except (OSError, ValueError, TypeError):
+        pass
 
 
 def clear_local_sales_data() -> int:
@@ -659,6 +775,16 @@ def clear_local_sales_data() -> int:
                 removed += 1
             except FileNotFoundError:
                 pass
+        # Submission-outcome diagnostics describe the removed snapshot; they are not counted as sales data.
+        try:
+            current = read_receiver_status()
+            current.pop("production", None)
+            if current:
+                _atomic_replace(paths.receiver_status_file(), _json_bytes(current))
+            else:
+                paths.receiver_status_file().unlink()
+        except (OSError, FileNotFoundError):
+            pass
     return removed
 
 
@@ -758,7 +884,11 @@ def create_receiver_server(host: str = "127.0.0.1", port: int = 8502) -> http.se
                 if origin is None:
                     self._respond(403, "forbidden")
                     return
-                pairing = create_pairing()
+                try:
+                    pairing = create_pairing()
+                except OSError:
+                    self._respond(503, "receiver_unavailable", origin)
+                    return
                 self._respond_json(201, {"status": "pending", "pairing_id": pairing["pairing_id"],
                                         "pairing_nonce": pairing["pairing_nonce"],
                                         "approval_code": pairing["approval_code"],
@@ -791,57 +921,89 @@ def create_receiver_server(host: str = "127.0.0.1", port: int = 8502) -> http.se
             except OSError:
                 self._respond(503, "receiver_unavailable", origin)
                 return
-            authenticated = (len(tokens) == 1 and tokens[0].isascii()
-                             and (hmac.compare_digest(tokens[0], secret) or valid_pairing_credential(tokens[0])))
+            try:
+                authenticated = (len(tokens) == 1 and tokens[0].isascii()
+                                 and (hmac.compare_digest(tokens[0], secret) or valid_pairing_credential(tokens[0])))
+            except OSError:
+                # An unreadable pairing store fails closed: nothing is accepted and nothing is written.
+                self._respond(503, "receiver_unavailable", origin)
+                return
             if not authenticated:
                 self._respond(401, "unauthorized", origin)
                 return
+
+            # From here the caller is authenticated, so the outcome is recorded as a (sanitized) refresh status.
+            def fail(status: int, code: str, reason: str, outcome: str = "rejected", mode: str = "production") -> None:
+                record_submission_outcome(mode, outcome, reason)
+                self._respond(status, code, origin)
+
             content_types = self.headers.get_all("Content-Type", [])
             if len(content_types) != 1 or self.headers.get_content_type() != "application/json":
-                self._respond(415, "unsupported_media_type", origin)
+                fail(415, "unsupported_media_type", "Submission was not JSON")
                 return
             charset = self.headers.get_content_charset()
             if charset and charset.lower() != "utf-8":
-                self._respond(415, "unsupported_media_type", origin)
+                fail(415, "unsupported_media_type", "Submission was not UTF-8 JSON")
                 return
             if self.headers.get("Transfer-Encoding"):
-                self._respond(411, "content_length_required", origin)
+                fail(411, "content_length_required", "Submission length was not declared")
                 return
             lengths = self.headers.get_all("Content-Length", [])
             if len(lengths) != 1:
-                self._respond(411, "content_length_required", origin)
+                fail(411, "content_length_required", "Submission length was not declared")
                 return
             try:
                 length = int(lengths[0])
             except ValueError:
-                self._respond(400, "invalid_content_length", origin)
+                fail(400, "invalid_content_length", "Submission length was invalid")
                 return
             if length <= 0:
-                self._respond(400, "empty_request", origin)
+                fail(400, "empty_request", "Submission was empty")
                 return
             if length > MAX_BODY_BYTES:
-                self._respond(413, "request_too_large", origin)
+                fail(413, "request_too_large", "Submission was too large")
                 return
             body = self.rfile.read(length)
             if len(body) != length:
-                self._respond(400, "incomplete_request", origin)
+                fail(400, "incomplete_request", "Submission was incomplete")
                 return
             try:
                 data = json.loads(body.decode("utf-8"), object_pairs_hook=_unique_json_object,
                                   parse_constant=_reject_json_constant)
             except (UnicodeDecodeError, ValueError, RecursionError):
-                self._respond(400, "invalid_json", origin)
+                fail(400, "invalid_json", "Submission was not valid JSON")
                 return
+            claimed = (data.get("metadata") or {}).get("source_mode") if isinstance(data, dict) and isinstance(data.get("metadata"), dict) else None
+            claimed_mode = claimed if claimed in ("production", "synthetic") else "production"
             try:
                 _manager, _reports, matcher = load_employee_config(paths.production_employees_file())
                 clean_payload, mode = validate_payload(data, matcher)
-                result = _persist(clean_payload, mode)
             except FileNotFoundError:
                 self._respond(503, "employee_configuration_required", origin)
                 return
-            except (OSError, ValueError, TypeError, OverflowError, RecursionError):
-                self._respond(422, "payload_rejected", origin)
+            except ReceiverValidationError as exc:
+                fail(422, "payload_rejected", str(exc), mode=claimed_mode)
                 return
+            except (OSError, ValueError, TypeError, OverflowError, RecursionError):
+                fail(422, "payload_rejected", "Submission did not satisfy the collection contract", mode=claimed_mode)
+                return
+            try:
+                result = _persist(clean_payload, mode)
+            except StaleSubmission as exc:
+                fail(422, "payload_rejected", str(exc), outcome="stale", mode=mode)
+                return
+            except ReceiverValidationError as exc:
+                fail(422, "payload_rejected", str(exc), mode=mode)
+                return
+            except OSError:
+                fail(503, "storage_unavailable", "The local snapshot could not be written; the previous snapshot is unchanged",
+                     outcome="storage_unavailable", mode=mode)
+                return
+            except (ValueError, TypeError, OverflowError, RecursionError):
+                fail(422, "payload_rejected", "Submission did not satisfy the collection contract", mode=mode)
+                return
+            record_submission_outcome(mode, result, "", clean_payload["metadata"]["collection_id"],
+                                      clean_payload["metadata"]["collected_at"])
             self._respond(200 if result == "duplicate" else 201, result, origin)
 
         def do_GET(self):
@@ -865,8 +1027,12 @@ def create_receiver_server(host: str = "127.0.0.1", port: int = 8502) -> http.se
                 except OSError:
                     self._respond(503, "receiver_unavailable", origin)
                     return
-                authenticated = (len(tokens) == 1 and tokens[0].isascii()
-                                  and (hmac.compare_digest(tokens[0], secret) or valid_pairing_credential(tokens[0])))
+                try:
+                    authenticated = (len(tokens) == 1 and tokens[0].isascii()
+                                     and (hmac.compare_digest(tokens[0], secret) or valid_pairing_credential(tokens[0])))
+                except OSError:
+                    self._respond(503, "receiver_unavailable", origin)
+                    return
                 if not authenticated:
                     self._respond(401, "unauthorized", origin)
                     return

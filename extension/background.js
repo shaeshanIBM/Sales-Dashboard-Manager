@@ -19,11 +19,31 @@ async function saveProgress(patch) {
   return progress;
 }
 
+const PAIRING_MESSAGES = {
+  receiver_unreachable: "The local dashboard receiver is not reachable. Start the dashboard and try again.",
+  receiver_identity_unconfirmed: "The local receiver could not be confirmed. Pairing was not started.",
+  pairing_rejected: "The pairing request expired, was revoked or was not recognised. Start pairing again.",
+  pairing_not_approved: "Pairing was not approved before it expired. Start pairing again.",
+  receiver_unavailable: "The local receiver is unavailable. Check the dashboard and try again.",
+  pairing_failed: "Pairing failed. Check receiver connectivity and try again.",
+};
+
+// Only controlled codes leave this module; raw browser/runtime messages never reach the popup.
+function pairingFailure(error) {
+  const code = SFCollectorExecution.safeReason(error, "pairing_failed");
+  return { ok: false, status: "pairing_failed", reason: code, message: PAIRING_MESSAGES[code] || PAIRING_MESSAGES.pairing_failed };
+}
+
 async function receiverFetch(path, options) {
-  const response = await fetch(RECEIVER_URL + path, Object.assign({
-    method: "GET",
-    cache: "no-store",
-  }, options || {}));
+  let response;
+  try {
+    response = await fetch(RECEIVER_URL + path, Object.assign({
+      method: "GET",
+      cache: "no-store",
+    }, options || {}));
+  } catch (_) {
+    throw new Error("receiver_unreachable");
+  }
   let value = null;
   try { value = await response.json(); } catch (_) {}
   if (!response.ok) throw new Error(value && value.status ? value.status : `receiver_http_${response.status}`);
@@ -121,7 +141,7 @@ async function verifyConfiguration() {
 
 async function startPairing() {
   const identity = await receiverFetch("/identity");
-  if (!identity || identity.receiver_id !== "sales-dashboard-loopback-v1") throw new Error("Receiver identity could not be confirmed.");
+  if (!identity || identity.receiver_id !== "sales-dashboard-loopback-v1") throw new Error("receiver_identity_unconfirmed");
   const pairing = await receiverFetch("/pair/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   await chrome.storage.local.set({ [PAIRING_KEY]: { pairing_id: pairing.pairing_id, pairing_nonce: pairing.pairing_nonce, credential: null } });
   for (let attempt = 0; attempt < 60; attempt += 1) {
@@ -132,9 +152,12 @@ async function startPairing() {
         await chrome.storage.local.set({ [PAIRING_KEY]: { pairing_id: pairing.pairing_id, pairing_nonce: null, credential: result.credential } });
         return { ok: true, pairing_id: pairing.pairing_id };
       }
-    } catch (_) {}
+    } catch (error) {
+      // A definitive receiver answer (expired, revoked or unrecognised) ends the attempt; transient errors keep waiting.
+      if (error && error.message === "invalid_pairing_request") throw new Error("pairing_rejected");
+    }
   }
-  throw new Error("Pairing was not approved before it expired.");
+  throw new Error("pairing_not_approved");
 }
 
 function trustedSender(sender) {
@@ -147,7 +170,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
   if (message.type === "pair") {
-    startPairing().then((result) => sendResponse(result)).catch((error) => sendResponse({ ok: false, status: "pairing_failed", message: error.message }));
+    startPairing().then((result) => sendResponse(result)).catch((error) => sendResponse(pairingFailure(error)));
     return true;
   }
   if (message.type === "verify") {
@@ -200,7 +223,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       } finally {
         activeCollection = null;
       }
-    }).catch((error) => sendResponse({ ok: false, status: "failed", reason: error.message }));
+    }).catch((error) => sendResponse({ ok: false, status: "failed", reason: SFCollectorExecution.safeReason(error) }));
     return true;
   }
   if (message.type === "stop") {

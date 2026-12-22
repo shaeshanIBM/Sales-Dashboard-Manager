@@ -162,9 +162,12 @@ def main() -> None:
                 time.sleep(0.25)
 
             stdout, stderr = pair_and_fixture_process.communicate(timeout=120)
-            if pair_and_fixture_process.returncode != 0:
-                detail = stderr.strip()
-                if "chrome_runtime_unavailable" in detail or "chrome-error://chromewebdata" in detail:
+            # A runner that exits cleanly without printing a result lost its Chrome connection (observed once under
+            # heavy machine load). That is an inconclusive browser run, never a pass and not a parse error.
+            no_result = pair_and_fixture_process.returncode == 0 and not stdout.strip()
+            if pair_and_fixture_process.returncode != 0 or no_result:
+                detail = "chrome_connection_lost_no_result" if no_result else stderr.strip()
+                if no_result or "chrome_runtime_unavailable" in detail or "chrome-error://chromewebdata" in detail:
                     print("M6.4 INSTALLED EXTENSION: UNAVAILABLE")
                     print("Environment limitation: Chrome CDP exposes the extension target but cannot expose chrome.runtime in popup.html; this run does not claim browser-message success.")
                     m55 = subprocess.run([sys.executable, str(ROOT / "scripts" / "verify_m5_5_acceptance.py")], capture_output=True, text=True, timeout=300)

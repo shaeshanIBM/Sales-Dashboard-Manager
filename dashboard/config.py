@@ -378,11 +378,28 @@ def _resolve_membership_record(
     )
 
 
-def _number(value: Any) -> float:
+def _number(value: Any) -> Optional[float]:
+    """Parse a numeric value. Returns None when absent or unparseable (never silently 0.0)."""
+    if value is None or isinstance(value, bool):
+        return None
     try:
-        return float(str(value).replace(",", "").replace("$", ""))
+        text = str(value).replace(",", "").replace("$", "").strip()
+        return float(text) if text else None
     except (ValueError, TypeError):
-        return 0.0
+        return None
+
+
+def _first_present(data: Dict[str, Any], *keys: str) -> Any:
+    """First value among `keys` that is present and not None (a genuine 0 is kept)."""
+    for key in keys:
+        if data.get(key) is not None:
+            return data[key]
+    return None
+
+
+def _currency(value: Any) -> str:
+    """Normalized currency code; empty string means unknown (never defaulted to CAD)."""
+    return str(value).strip().upper() if value is not None else ""
 
 
 def parse_payload(
@@ -458,22 +475,44 @@ def parse_payload(
     # Products
     products: List[ProductLine] = []
     products_by_opp: Dict[str, List[ProductLine]] = {}
+    seen_lines: Dict[Tuple[str, str], Tuple[Any, ...]] = {}
+    product_conflicts: Dict[str, List[str]] = {}
+    duplicate_lines_ignored = 0
     for p_data in prod_raw_list:
         p_opp_id = p_data.get("opportunity_id") or p_data.get("_oppId") or ""
         p_name = p_data.get("product_name") or p_data.get("Product") or p_data.get("Name") or ""
-        p_amt = _number(p_data.get("original_amount") or p_data.get("Estimated Total") or p_data.get("Amount") or 0.0)
+        p_amt = _number(_first_present(p_data, "original_amount", "Estimated Total", "Amount"))
+        p_cur = _currency(p_data.get("original_currency"))
+        p_cad = _number(p_data.get("cad_amount"))
+        if p_cad is None and p_cur == "CAD":
+            p_cad = p_amt
+        # A product line is identified by its Salesforce line ID within one opportunity. A repeated line (for
+        # example re-emitted by several quarter snapshots) must not be counted twice.
+        p_line_id = p_data.get("product_id") or p_data.get("Id")
+        if p_opp_id and p_line_id:
+            fingerprint = (str(p_name), p_amt, p_cur, p_cad)
+            first = seen_lines.setdefault((p_opp_id, str(p_line_id)), fingerprint)
+            if first is not fingerprint:
+                duplicate_lines_ignored += 1
+                if first != fingerprint:
+                    product_conflicts.setdefault(p_opp_id, []).append(
+                        f"Conflicting duplicate product line '{p_line_id}' for opportunity '{p_opp_id}'; first record kept"
+                    )
+                continue
         p_obj = ProductLine(
             opportunity_id=p_opp_id,
             product_name=str(p_name),
             original_amount=p_amt,
-            original_currency=p_data.get("original_currency", "CAD"),
-            cad_amount=p_data.get("cad_amount", p_amt),
+            original_currency=p_cur,
+            cad_amount=p_cad,
             product_id=p_data.get("product_id") or p_data.get("Id"),
             raw_attributes=p_data,
         )
         products.append(p_obj)
         if p_opp_id:
             products_by_opp.setdefault(p_opp_id, []).append(p_obj)
+    if duplicate_lines_ignored:
+        metadata.diagnostics["duplicate_product_lines_ignored"] = duplicate_lines_ignored
 
     # Opportunities
     opportunities: List[Opportunity] = []
@@ -490,9 +529,9 @@ def parse_payload(
         aname = opp_data.get("account_name") or opp_data.get("Account Name") or opp_data.get("Account") or "(unknown)"
         owner = opp_data.get("owner") or opp_data.get("Opportunity Owner") or opp_data.get("Owner Full Name") or ""
         stage = opp_data.get("stage") or opp_data.get("Stage") or ""
-        amt = _number(opp_data.get("original_amount") or opp_data.get("Amount") or 0.0)
+        amt = _number(_first_present(opp_data, "original_amount", "Amount"))
 
-        prob_raw = opp_data.get("probability") or opp_data.get("Probability (%)") or opp_data.get("Probability")
+        prob_raw = _first_present(opp_data, "probability", "Probability (%)", "Probability")
         prob_val: Optional[float] = None
         if prob_raw is not None:
             try:
@@ -512,8 +551,8 @@ def parse_payload(
             owner=str(owner),
             stage=str(stage),
             original_amount=amt,
-            original_currency=opp_data.get("original_currency", "CAD"),
-            cad_amount=opp_data.get("cad_amount"),
+            original_currency=_currency(opp_data.get("original_currency")),
+            cad_amount=_number(opp_data.get("cad_amount")),
             close_date=opp_data.get("close_date") or opp_data.get("Close Date") or opp_data.get("CloseDate"),
             next_step=opp_data.get("next_step") or opp_data.get("Next Step"),
             legacy_id=opp_data.get("legacy_id") or opp_data.get("Opportunity Legacy Id"),
@@ -523,6 +562,7 @@ def parse_payload(
                                 else MembershipVerificationStatus.LEGACY_UNAVAILABLE),
             product_extraction_status=opp_data.get("product_extraction_status", "pending"),
             products=products_by_opp.get(str(oid), []),
+            conflicts=list(product_conflicts.get(str(oid), [])),
             is_sample_data=bool(opp_data.get("is_sample_data", False)),
             raw_attributes=opp_data,
             collection_periods=periods,

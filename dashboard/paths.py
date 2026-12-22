@@ -41,6 +41,10 @@ def receiver_pairings_file() -> Path:
     return data_dir() / ".receiver_pairings.json"
 
 
+def receiver_status_file() -> Path:
+    return data_dir() / "receiver_status.json"
+
+
 def production_classification_file() -> Path:
     return data_dir() / "security_products.json"  # existing Milestone 1 location
 

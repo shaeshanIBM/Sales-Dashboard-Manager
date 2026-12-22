@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from dashboard.datasets import DEFAULT_PLAN_YEAR, SOURCE_SAMPLE, STATUS_OK, DashboardDataset
 from dashboard.models import (
+    CadenceCollectionScope,
     CollectionMetadata,
     Employee,
     EmployeeRole,
@@ -75,9 +76,15 @@ def make_ds(opps=None, targets=None, completion="completed") -> DashboardDataset
             "team_entire": TargetConfig("team_entire", 2027, annual_quota=1_000_000, annual_pipeline_target=5_000_000,
                                         pipeline_coverage_multiplier=None),
         }
+    # A fictional collection whose requested Cadence filters were all observed as applied (verified, complete).
+    scope = CadenceCollectionScope(
+        observed_filters={"ibm_cons_market": "CAN BU", "offering_market": "Cybersecurity",
+                          "quarters": ["NQ", "NQ+1", "NQ+2", "NQ+3"]},
+        collected_at="2027-01-01T00:00:00Z", completeness_status="complete",
+    )
     return DashboardDataset(
         source=SOURCE_SAMPLE, status=STATUS_OK, is_sample=True, employees=employees,
         opportunities=opps if opps is not None else make_opps(),
-        metadata=CollectionMetadata(completion_status=completion, collected_at="2027-01-01T00:00:00Z"),
+        metadata=CollectionMetadata(completion_status=completion, collected_at="2027-01-01T00:00:00Z", cadence_scope=scope),
         target_configs=targets, plan_year=DEFAULT_PLAN_YEAR, collected_at="2027-01-01T00:00:00Z",
     )

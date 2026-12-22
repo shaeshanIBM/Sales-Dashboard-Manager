@@ -209,10 +209,13 @@ def deduplicate_opportunities(
                 conflicts.append({"opportunity_id": oid, "type": "account_conflict", "message": msg})
                 existing.conflicts.append(msg)
 
-            if abs((existing.cad_amount or 0.0) - (opp.cad_amount or 0.0)) > 0.01:
+            if (existing.cad_amount is None) != (opp.cad_amount is None) or (
+                    existing.cad_amount is not None and abs(existing.cad_amount - opp.cad_amount) > 0.01):
+                def _shown(value):
+                    return "unavailable" if value is None else f"${value}"
                 msg = (
                     f"Conflicting CAD amount for opportunity '{oid}': "
-                    f"${existing.cad_amount} vs ${opp.cad_amount}"
+                    f"{_shown(existing.cad_amount)} vs {_shown(opp.cad_amount)}"
                 )
                 conflicts.append({"opportunity_id": oid, "type": "amount_conflict", "message": msg})
                 existing.conflicts.append(msg)

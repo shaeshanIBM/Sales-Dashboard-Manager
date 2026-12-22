@@ -234,6 +234,66 @@ M6.1 verification (2026-12-18): **510 passed** in the complete pytest suite; rec
 - Actual verification on 2026-12-19: full pytest **524 passed, 0 failed, 0 skipped**; receiver and extension-popup focused suites **41 passed**; metrics verifier passed all seven fixtures; dashboard verifier passed all **93** consistency checks; M5.5 headless-Chrome offline acceptance passed. M6.4 installed popup remains unavailable as noted above.
 - No production readiness gate was removed. No live ISC access, production collection, commit, push, or Milestone 7 work was performed.
 
+## Milestone 7 – Regression, hardening and acceptance (COMPLETED OFFLINE)
+
+### M7.1 – Comprehensive regression and edge-case testing (COMPLETED OFFLINE)
+
+- Added three deterministic, fictional suites (236 tests) with shared builders in `tests/m7_support.py`: `test_m7_employee_association.py` (employee association), `test_m7_cadence_scope.py` (cadence scope) and `test_m7_financial_edge_cases.py` (financial calculations). No ISC connection; no production collection gate was modified.
+- Rule enforced: unavailable information is never treated as zero, and a verified empty result (schema 3.0, completed, verified and complete scope, zero opportunities) is distinguished from a missing, unreadable, legacy, partial, failed, or scope-unverified dataset.
+- Defects found by the new tests and fixed (details in `MILESTONE_7_HANDOFF.md`): missing opportunity/product amounts were stored as 0; probability `0` became missing; a missing currency defaulted to CAD and non-CAD product lines defaulted to a CAD amount; an unconverted Security line was silently ignored; payloads without cadence-scope metadata were labelled "complete"; Security/OEM KPIs said "complete" despite unclassified product lines; a product line repeated by several quarter snapshots was counted twice.
+- The same-account fixture is preserved: Employee A **2 / $1,500,000**, Employee B **2 / $1,250,000**, Entire Team **3 unique / $1,750,000**, completeness PARTIAL.
+- Verification on 2026-12-20: full pytest **760 passed, 0 failed, 0 skipped** (524 prior + 236 new); metrics verifier passed all seven fixtures; dashboard verifier passed all **93** consistency checks; M5.5 offline acceptance passed; M6.4 installed popup remains unavailable. compileall, `node --check`, manifest parse and `git diff --check` are clean.
+- Not committed at the end of M7.1.
+
+### M7.2 – Failure handling, data integrity and recovery (COMPLETED OFFLINE)
+
+- Receiver (`dashboard/receiver.py`): authenticated submission outcomes are recorded in a sanitized `data/receiver_status.json`; storage failures return 503 `storage_unavailable` (validation rejections stay 422); stale (older-than-stored) submissions are rejected; replay metadata is capped at 50; an expired pending pairing is rejected; an unreadable pairing store fails closed (503 `receiver_unavailable`) with a confirm-guarded reset; `pairing_summary()` exposes counts only. `clear_local_sales_data()` also removes the production status record (returned count unchanged).
+- Dashboard: "Last successful collection" timestamp and completeness badge, a separate "Latest refresh failed" warning, a stale-snapshot notice (older than 24 h, missing timestamp, or employee configuration changed), a generic corrupt-snapshot message, sanitized sidebar errors (receiver start failure, pairing store, clear/rotate actions). Production mode never substitutes sample data. A failed product extraction now makes the collection partial.
+- Extension: only network errors and 5xx are retried (cap 2, never 4xx); reasons are limited to controlled codes (`receiver_unreachable`, `receiver_unauthorized`, …).
+- Added `tests/test_m7_failure_recovery.py` (88 tests); one existing assertion in `tests/test_receiver.py` changed from 422 to 503 for an interrupted write. No production collection gate, authentication, validation, or storage safeguard was relaxed.
+- Verification on 2026-12-20: full pytest **848 passed, 0 failed, 0 skipped** (760 + 88); metrics verifier passed all seven fixtures; dashboard verifier passed all **93** checks; M5.5 offline acceptance passed (same-account fixture $1,500,000 / $1,250,000 / $1,750,000 preserved); M6.4 INSTALLED EXTENSION: UNAVAILABLE (unchanged); compileall, `node --check`, manifest parse and `git diff --check` are clean.
+- Not committed. M7.3 was not started.
+- **Recovery session (2026-12-20):** after an interrupted session, the M7.2 implementation was re-verified from the working tree (848 passed before any change) and the remaining small items were completed: extension pairing failures now return controlled codes with fixed messages (`extension/background.js`), the classification-editor product total no longer counts unavailable lines as `$0`, the duplicate-conflict message says "unavailable" instead of `$None`, and an unreadable employee configuration no longer shows operating-system text. +10 tests. Final verification: pytest **858 passed, 0 failed, 0 skipped**; metrics verifier passed; dashboard verifier **93** checks passed; M5.5 acceptance passed; M6.4 installed popup still UNAVAILABLE. Do not run the verifier scripts concurrently with pytest (fixed port 8502). Details in `MILESTONE_7_HANDOFF.md`.
+### M7.3 – Dashboard performance and financial consistency (COMPLETED OFFLINE)
+
+- Scope: local analytics and reporting only (no live ISC, no collection permission or production safeguard change). All benchmarks/tests use locally generated deterministic fictional datasets of ~100 / 500 / 1,000 / 5,000 opportunities (6 employees, overlapping membership, shared accounts, product lines, duplicate rows).
+- Measured (before any change) load, dedup, employee view, Entire Team, financial aggregation, view-model preparation and report generation: all roughly linear (e.g. 5,000 opportunities: load ≈ 0.2 s, one employee view ≈ 75 ms, team report payload ≈ 33 ms). Bottlenecks fixed: the snapshot was re-read, re-parsed and recalculated on **every Streamlit rerun**; `viewmodel.filter_options` was quadratic in the number of accounts (16,000 accounts: 2,546 ms → 7.8 ms); the prepared-report "Download" offer did not notice a replaced snapshot, new targets or a changed classification.
+- Changes: content-keyed production dataset cache `load_dataset_cached` with a derived-value memo (invalidated by any change to snapshot, employee configuration, targets, classification or plan year; sample data never cached; time-dependent refresh-failure/stale notices recomputed on every hit); `filter_options` made linear; `parse_close_date_quarter` memoised; report signature now includes a dataset content digest. Financial semantics unchanged.
+- Measured result at 5,000 opportunities (real Streamlit runs, before → after): employee toggle 496 → 114 ms, revisit 549 → 105 ms, sort change 441 → 107 ms; cold load/first run unchanged within noise. Small sizes change by tens of milliseconds, partly within noise. Timings are machine-dependent; no thresholds are guaranteed.
+- Added `tests/test_m7_performance.py` (54 tests: Entire Team dedup union, quarterly/annual reconciliation, tables vs cards, report scope, amount basis, sample/production isolation, cache invalidation, AppTest toggles), `tests/m7_perf_support.py`, `scripts/benchmark_m7_3.py`.
+- Verification on 2026-12-21: full pytest **912 passed, 0 failed, 0 skipped** (858 + 54); metrics verifier passed; dashboard verifier **93** checks passed; M5.5 acceptance passed; M6.4 installed popup still UNAVAILABLE; compileall, `node --check` and `git diff --check` clean. Details, before/after tables and limitations in `MILESTONE_7_HANDOFF.md`. Not committed.
+
+### M7.4 – Associate Partner Dashboard Usability and Presentation (COMPLETED OFFLINE)
+
+- **Audience Workflow Enhancements**: Streamlined manager workflow for Associate Partner usage:
+  1. Default manager view (`Jordan Miller — My View`) on load with clear role badge and scope context.
+  2. Enhanced employee selector visibility and selected-state clarity with explicit confirmation that view switching filters local records based on Opportunity Team membership (no account impersonation or access grant).
+  3. Clear distinction between **Pipeline Target Attainment** (open pipeline vs pipeline target), **Official Sales Quota Attainment** (verified credited sales vs sales quota; unavailable without credited sales), and **Associated Closed-Won ÷ Annual Sales Quota** (explicitly labeled as a proxy indicator, not sales credit).
+  4. Header metadata displaying view name, plan year, data source, collection timestamp, completeness badge, data freshness badge (`Fresh <24h` / `Stale >24h`), and an explicit scope distinction notice separating the **4-quarter rolling Cadence collection window (NQ–NQ+3)** from the **calendar FY reporting scope**.
+  5. Responsive refresh button with instant confirmation flash feedback.
+  6. Financial overview with structured, readable KPI layout (Pipeline Volume & Revenue in row 1, Targets & Attainment in row 2, Secondary metrics in an expander).
+  7. Entire Team comparison with prominent pipeline overlap callout (individual sum vs deduplicated team vs overlap difference), clear deduplication explanation, sorting controls, and row selection navigation.
+  8. Quarterly performance charts and tables with clear currency formatting, quarterly target display, and annual-to-quarterly reconciliation verification.
+  9. Opportunity tables and analytical filters with active filter indicators, reset action, formatted currency columns, optional column selector, and reconciled subtotals bar.
+  10. Polished empty states, partial collection warnings, and scoped report export (Selected Employee vs Entire Team with confidentiality acknowledgement).
+  11. Responsive presentation tailored for standard laptop screens (1366x768 to 1920x1080) with clean typography, contrast, and layout.
+- Added `tests/test_m7_usability.py` (17 tests covering roles, freshness badges, refresh feedback, team overlap metrics, terminology distinctions, empty states, target summaries, and report authorization).
+- Verification on 2026-12-21: full pytest **929 passed, 0 failed, 0 skipped**; metrics verifier passed; dashboard verifier passed all **93** consistency checks; M5.5 offline acceptance passed; compileall, `node --check` and `git diff --check` clean. Not committed.
+
+### M7.5 – Final offline integration and acceptance verification (COMPLETED OFFLINE)
+
+- Added the consolidated runner `scripts/verify_m7_5_acceptance.py`. It executes, sequentially and with explicit **PASS / FAIL / SKIPPED / WARN** reporting: compileall, `node --check`, manifest least-privilege assertion, `git diff --check`, the complete pytest suite (counted from a JUnit file), the financial (`verify_metrics.py`), dashboard-consistency (`verify_dashboard.py`), M5 (`verify_m5_5_acceptance.py`) and M6 (`verify_m6_4_acceptance.py`) verifiers, 12 direct business-acceptance assertions, traceability of 10 business areas to executed tests, a repository security/confidentiality scan, the M7.3 benchmark, and a check that real `data/`/`config/` files and Git `HEAD` are unchanged. Exit status is non-zero only when something FAILED; skips and warnings are always listed.
+- **Final result (2026-12-22): 51 passed, 0 failed, 1 skipped, 1 warning.** pytest **929 passed, 0 failed, 0 skipped** (253 s); `verify_metrics.py` all seven fixtures passed; `verify_dashboard.py` all **93** checks passed; M5.5 acceptance passed in headless Chrome (A $1,500,000 / B $1,250,000 / Entire Team $1,750,000 preserved). **Skipped:** M6.4 installed-extension execution is UNAVAILABLE in this environment (its labelled fixture fallback passed). **Warning:** real employee names appear in committed documentation and tests (organisational names only; owner decision required).
+- Business acceptance confirmed on fictional fixtures: six views; Opportunity Team association; shared-opportunity deduplication; four-quarter Cadence scope with CAN BU and Cybersecurity; annual/quarterly reconciliation; configurable targets with honest missing/zero handling; official quota unavailable without verified credited sales; product-level (Security) amounts; scoped reports; completeness diagnostics; loopback-only authenticated receiver; separation of synthetic and production data.
+- Security/confidentiality review of the 148 committable files found no credentials, tokens, session ids, production opportunity data, confidential HTML captures or local snapshots; manifest least privilege and the production collection gate are unchanged.
+- Measured (synthetic, one machine, no thresholds): at 5,000 opportunities a cold load ≈ 0.27 s and an employee-view toggle ≈ 0.17 s with the cached dataset (≈ 0.03 s and ≈ 0.08 s at 1,000).
+- One intermittent failure was observed in an earlier full run (`test_m64_utility_reports_browser_limitation_or_browser_execution`: the Node runner exited silently). It did not recur in 3 isolated runs or 2 full runs; `verify_m6_4_acceptance.py` now reports such a run as UNAVAILABLE instead of crashing. Details in `MILESTONE_7_HANDOFF.md`.
+- **This is offline acceptance on synthetic fixtures only.** It is not evidence of ISC compatibility or of production financial accuracy. Not committed. Milestone 8 has not been started.
+
+## Milestone 8 – Authorized live ISC acceptance (NOT STARTED; proposed scope, owner to confirm)
+
+Deferred from Milestone 7 and still required before any production use: explicit authorization and a scheduled supervised session; approved live selector calibration (Cadence navigation and filters, Opportunity table, Opportunity Team, Products); a limited supervised pilot; reconciliation of collected opportunities, membership, amounts, currencies, stages and close dates against actual ISC records and sign-off of dashboard figures; a decision on how (or whether) verified credited sales are obtained; a separately approved replacement of the production collection gate (the least-privilege manifest and receiver controls stay); and the open owner decisions (real employee names in committed files, 24-hour staleness threshold, `product_id` requirement, probability scale). Until then production collection and submission remain gated.
+
 ## How to run
 
 ```bash
@@ -243,13 +303,15 @@ cd /Users/shaeshanibm/Documents/sales_dashboard_manager
   --server.port 8501 \
   --server.headless true \
   --browser.gatherUsageStats false
-.venv/bin/python -m pytest -q           # 524 passed in M6.6 verification
+.venv/bin/python -m pytest -q           # 929 passed in M7.5 verification
 .venv/bin/python scripts/verify_metrics.py
 .venv/bin/python scripts/verify_dashboard.py
 .venv/bin/python scripts/verify_m5_5_acceptance.py
 .venv/bin/python scripts/verify_m6_4_acceptance.py
+.venv/bin/python scripts/benchmark_m7_3.py   # local synthetic performance benchmark (add --render for Streamlit runs)
+.venv/bin/python scripts/verify_m7_5_acceptance.py   # consolidated offline acceptance (never run concurrently with pytest or the verifiers)
 ```
 
 Load the unpacked extension from `extension/`, copy its exact `chrome-extension://<id>` origin, and restart Streamlit with `SALES_DASHBOARD_ALLOWED_ORIGINS=chrome-extension://<id>` before pairing. Approve the pending request in the dashboard's **Extension pairing** section, then verify configuration in the popup. Pairing does not activate production collection.
 
-**Milestone 7 readiness:** offline implementation is complete and no offline blocker is known. M7 implementation is not part of this plan update; final authorized live acceptance, selector calibration, and actual-record reconciliation are prerequisites. Production collection remains gated until its separate approvals.
+**Milestone 7 status:** M7.1 (offline regression and edge-case testing), M7.2 (failure handling, data integrity and recovery), M7.3 (dashboard performance and financial consistency), M7.4 (Associate Partner dashboard usability and presentation) and M7.5 (final offline integration and acceptance) are complete and verified offline (929 tests passing; consolidated runner 51 passed, 0 failed, 1 skipped, 1 warning). Nothing is committed. Authorized live acceptance, selector calibration and actual-record reconciliation remain prerequisites for production use and are not claimed by any synthetic result; production collection remains gated until its separate approvals. See `MILESTONE_7_HANDOFF.md`.

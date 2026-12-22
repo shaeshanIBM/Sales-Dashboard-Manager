@@ -14,6 +14,7 @@ Streamlit is intentionally not imported so that all behaviour is unit-testable.
 """
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -152,10 +153,16 @@ def view_display_name(ds: DashboardDataset, view_id: str) -> str:
 
 
 def scope_for_view(ds: DashboardDataset, view_id: str) -> List[Opportunity]:
-    """Membership scope (before any analytical filter) using the validated association filters."""
-    if view_id == TEAM_ENTITY_ID:
-        return filter_entire_team(ds.opportunities, ds.employee_ids)
-    return filter_by_employee(ds.opportunities, view_id)
+    """Membership scope (before any analytical filter) using the validated association filters.
+
+    For a dataset from `load_dataset_cached` the list is computed once and shared: callers must not modify it.
+    """
+    def compute() -> List[Opportunity]:
+        if view_id == TEAM_ENTITY_ID:
+            return filter_entire_team(ds.opportunities, ds.employee_ids)
+        return filter_by_employee(ds.opportunities, view_id)
+
+    return ds.derive(("scope", view_id), compute)
 
 
 def target_for_view(ds: DashboardDataset, view_id: str) -> Optional[TargetConfig]:
@@ -166,6 +173,45 @@ def target_for_view(ds: DashboardDataset, view_id: str) -> Optional[TargetConfig
 def employee_names(ds: DashboardDataset, ids: Iterable[str]) -> List[str]:
     by_id = {e.employee_id: e.display_name for e in ds.employees}
     return [by_id[i] for i in ids if i in by_id]
+
+
+def view_role_title(ds: DashboardDataset, view_id: str) -> str:
+    """Plain-language role title for the selected view."""
+    if view_id == TEAM_ENTITY_ID:
+        return "Entire Team (Deduplicated)"
+    if ds.employees and view_id == ds.employees[0].employee_id:
+        return "Associate Partner (Manager View)"
+    return "Direct Report (Team Member View)"
+
+
+def view_scope_help(ds: DashboardDataset, view_id: str) -> str:
+    """Concise plain-language explanation of what is in the selected view."""
+    if view_id == TEAM_ENTITY_ID:
+        return "Viewing the deduplicated union of opportunities across all team members. Shared opportunities on multi-member accounts are counted once."
+    if ds.employees and view_id == ds.employees[0].employee_id:
+        return (f"Viewing opportunities where {ds.employees[0].display_name} is listed on the Opportunity Team. "
+                "Opportunity Team membership is the sole criterion for association.")
+    name = view_display_name(ds, view_id)
+    return (f"Viewing opportunities where {name} is listed on the Opportunity Team. "
+            "Filters local opportunity records; does not impersonate the employee or access their account.")
+
+
+def data_freshness_badge(ds: DashboardDataset) -> Tuple[str, str]:
+    """Return (badge_text, level) for dataset freshness."""
+    if ds.is_sample:
+        return "SYNTHETIC SAMPLE", "warning"
+    if not ds.collected_at:
+        return "NOT YET COLLECTED", "info"
+    if ds.stale_reasons:
+        return "STALE SNAPSHOT (>24H)", "warning"
+    return "FRESH SNAPSHOT (<24H)", "success"
+
+
+def cadence_scope_vs_plan_year_explanation(ds: DashboardDataset) -> str:
+    """Explain the difference between the 4-quarter rolling Cadence collection window and the FY reporting scope."""
+    return (f"Cadence collection captures a 4-quarter rolling window (NQ, NQ+1, NQ+2, NQ+3) of forward-looking pipeline. "
+            f"The dashboard financial overview and KPI cards report on the FY{ds.plan_year} Plan Year (close dates Jan 1 – Dec 31). "
+            "Opportunities with close dates in other calendar years are included in the opportunity table and filtered analytics.")
 
 
 # --------------------------------------------------------------------------- filters
@@ -214,7 +260,8 @@ def filter_options(scope_opps: Sequence[Opportunity]) -> FilterOptions:
     names: Dict[str, str] = {}
     for o in scope_opps:
         names[account_key(o)] = o.account_name
-    dup = {n for n in names.values() if list(names.values()).count(n) > 1}
+    name_counts = Counter(names.values())
+    dup = {n for n, c in name_counts.items() if c > 1}
     accounts = sorted(
         ((k, f"{n} ({k})" if n in dup else n) for k, n in names.items()),
         key=lambda t: t[1].lower(),
@@ -273,15 +320,20 @@ def annual_metrics(
     scope: Optional[List[Opportunity]] = None,
 ) -> EmployeeMetrics:
     """Plan-year performance of the selected view: membership scope + plan year only."""
-    scope = scope_for_view(ds, view_id) if scope is None else scope
-    return calculate_scope_metrics(
-        entity_id=view_id,
-        display_name=view_display_name(ds, view_id),
-        scope_opps=scope,
-        target_config=target_for_view(ds, view_id),
-        plan_year=ds.plan_year,
-        basis=basis,
-    )
+    def compute(scope_opps: List[Opportunity]) -> EmployeeMetrics:
+        return calculate_scope_metrics(
+            entity_id=view_id,
+            display_name=view_display_name(ds, view_id),
+            scope_opps=scope_opps,
+            target_config=target_for_view(ds, view_id),
+            plan_year=ds.plan_year,
+            basis=basis,
+        )
+
+    own_scope = scope_for_view(ds, view_id) if scope is None or ds.is_cached else None
+    if own_scope is not None and (scope is None or scope is own_scope):
+        return ds.derive(("annual", view_id, basis), lambda: compute(own_scope))   # the dataset's own scope: reusable
+    return compute(scope_for_view(ds, view_id) if scope is None else scope)
 
 
 def filtered_metrics(
@@ -309,13 +361,13 @@ def filtered_metrics(
 
 def comparison(ds: DashboardDataset, basis: AmountBasis) -> TeamComparisonResult:
     """All employees + deduplicated Entire Team, plan-year scope, no analytical filters."""
-    return calculate_team_comparison(
+    return ds.derive(("comparison", basis), lambda: calculate_team_comparison(
         opportunities=ds.opportunities,
         employees=ds.employees,
         target_configs=ds.target_configs,
         plan_year=ds.plan_year,
         basis=basis,
-    )
+    ))
 
 
 # --------------------------------------------------------------------------- data quality
@@ -337,21 +389,29 @@ class CollectionStatus:
 
 def collection_quality(ds: DashboardDataset) -> DataQualityReport:
     """Collection-level diagnostics over everything received (not employee specific)."""
-    rep = calculate_data_quality(
-        ds.opportunities,
-        target_configs=ds.target_configs,
-        employees=ds.employees,
-        collection_scope=ds.metadata.cadence_scope,
-    )
-    return replace(rep, unclassified_product_lines_count=count_unclassified_lines(ds.opportunities, ds.classification))
+    def compute() -> DataQualityReport:
+        rep = calculate_data_quality(
+            ds.opportunities,
+            target_configs=ds.target_configs,
+            employees=ds.employees,
+            collection_scope=ds.metadata.cadence_scope,
+        )
+        return replace(rep, unclassified_product_lines_count=count_unclassified_lines(ds.opportunities, ds.classification))
+
+    return ds.derive(("collection_quality",), compute)
 
 
 def scoped_quality(ds: DashboardDataset, view_id: str, scope: Sequence[Opportunity]) -> DataQualityReport:
     """Diagnostics for the selected employee/team scope only."""
-    emps = ds.employees if view_id == TEAM_ENTITY_ID else [e for e in ds.employees if e.employee_id == view_id]
-    targets = {k: v for k, v in ds.target_configs.items() if k in {e.employee_id for e in emps}}
-    rep = calculate_data_quality(scope, target_configs=targets, employees=emps)
-    return replace(rep, unclassified_product_lines_count=count_unclassified_lines(scope, ds.classification))
+    def compute() -> DataQualityReport:
+        emps = ds.employees if view_id == TEAM_ENTITY_ID else [e for e in ds.employees if e.employee_id == view_id]
+        targets = {k: v for k, v in ds.target_configs.items() if k in {e.employee_id for e in emps}}
+        rep = calculate_data_quality(scope, target_configs=targets, employees=emps)
+        return replace(rep, unclassified_product_lines_count=count_unclassified_lines(scope, ds.classification))
+
+    if ds.is_cached and scope is scope_for_view(ds, view_id):      # only the dataset's own, unfiltered scope is reusable
+        return ds.derive(("scoped_quality", view_id), compute)
+    return compute()
 
 
 def collection_status(ds: DashboardDataset, quality: Optional[DataQualityReport] = None) -> CollectionStatus:
@@ -370,11 +430,41 @@ def collection_status(ds: DashboardDataset, quality: Optional[DataQualityReport]
     if cstate in ("failed", "stopped"):
         return CollectionStatus("failed", "Failed or interrupted collection", "error",
                                 f"Collection status reported by the extension: {cstate}. Totals are known partial totals.")
-    if quality.collection_completeness != "complete" or cstate == "partial":
-        notes = " ".join(quality.diagnostics_notes) or "Some records are incomplete."
+    scope_missing = ds.metadata.cadence_scope is None
+    if quality.collection_completeness != "complete" or cstate == "partial" or scope_missing:
+        notes = " ".join(quality.diagnostics_notes)
+        if scope_missing:
+            notes = ("Cadence scope metadata was not reported, so the market, offering and quarter filters are unverified. "
+                     + notes).strip()
+        notes = notes or "Some records are incomplete."
         return CollectionStatus("partial", "Partial collection", "warning",
                                 f"Financial totals are known partial totals. {notes}")
     return CollectionStatus("complete", "Complete collection", "success", "No collection-level gaps were detected.")
+
+
+def refresh_notices(ds: DashboardDataset) -> List[Tuple[str, str]]:
+    """(level, text) notices separating the last successful snapshot from a failed refresh and from staleness.
+
+    The stored snapshot is always the last *successful* collection; a failed refresh never replaces it, and the
+    notices contain only sanitized receiver reasons (never submitted content, secrets, or file paths).
+    """
+    notices: List[Tuple[str, str]] = []
+    has_snapshot = ds.status in (STATUS_OK, STATUS_MEMBERSHIP_UNAVAILABLE) and bool(ds.collected_at)
+    failure = ds.last_refresh_failure
+    if failure and not ds.is_sample:
+        when = failure.get("at") or "an unknown time"
+        reason = failure.get("reason") or "the submission was not accepted"
+        if has_snapshot:
+            tail = f"The dashboard is still showing the last successful snapshot, collected at {ds.collected_at}."
+        elif ds.status == STATUS_ERROR:
+            tail = "The stored snapshot is unreadable and nothing was overwritten."
+        else:
+            tail = "No valid snapshot has been stored yet."
+        notices.append(("warning", f"**Latest refresh failed** at {when}: {reason}. {tail}"))
+    if has_snapshot and ds.stale_reasons and not ds.is_sample:
+        notices.append(("warning", "**Stored snapshot may not be current.** " + " ".join(ds.stale_reasons)
+                        + " Run a new complete collection to refresh it."))
+    return notices
 
 
 # --------------------------------------------------------------------------- collection scope
@@ -577,10 +667,18 @@ def build_kpis(
     open_year = _opps_in(year_opps, StageCategory.OPEN)
     sec_missing = sum(1 for o in open_year if get_opportunity_cad_amount(o, AmountBasis.SECURITY) is None)
     st_sec, txt_sec = _status_for_amount(m.security_pipeline, sec_missing, len(open_year), collection)
+    # Unclassified product lines are not silently Security: the Security/OEM totals are then known partial totals.
+    incomplete_products = sum(
+        1 for o in open_year if o.products and calculate_product_totals(o)["completeness"] == "partial"
+    )
+    if incomplete_products and st_sec in ("complete", "verified_zero"):
+        st_sec, txt_sec = "partial", f"Known partial total ({incomplete_products} opportunity(ies) with unclassified or unavailable product lines)"
     secondary.append(KPI("security", "Security pipeline (open)", "Unavailable" if st_sec == "unavailable" else fmt_cad(m.security_pipeline),
                          st_sec, f"{period} · {txt_sec}", raw=None if st_sec == "unavailable" else m.security_pipeline))
     oem_missing = sum(1 for o in open_year if calculate_product_totals(o)["oem_amount"] is None)
     st_oem, txt_oem = _status_for_amount(m.oem_pipeline, oem_missing, len(open_year), collection)
+    if incomplete_products and st_oem in ("complete", "verified_zero"):
+        st_oem, txt_oem = "partial", f"Known partial total ({incomplete_products} opportunity(ies) with unclassified or unavailable product lines)"
     secondary.append(KPI("oem", "OEM amount (open)", "Unavailable" if st_oem == "unavailable" else fmt_cad(m.oem_pipeline),
                          st_oem, f"{period} · {txt_oem}", "OEM may overlap Security; the two are not additive.", raw=None if st_oem == "unavailable" else m.oem_pipeline))
     secondary.append(KPI("winrate", "Win rate", fmt_pct(m.win_rate), "complete" if m.win_rate is not None else "unavailable",
@@ -708,6 +806,8 @@ def _amount_status(o: Opportunity, basis: AmountBasis, amt: Optional[float]) -> 
     if amt is not None:
         return ""
     if basis == AmountBasis.TOTAL:
+        if o.original_amount is None:
+            return "Unavailable — amount not provided"
         return f"Unavailable — no verified CAD conversion ({o.original_currency})"
     return f"Unavailable — product extraction {o.product_extraction_status}"
 

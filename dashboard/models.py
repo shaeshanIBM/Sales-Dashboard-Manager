@@ -126,10 +126,10 @@ class OpportunityMembership:
 
 @dataclass
 class ProductLine:
-    """Opportunity line item / product split record."""
+    """Opportunity line item / product split record. `original_amount=None` means the amount was not provided."""
     opportunity_id: str
     product_name: str
-    original_amount: float = 0.0
+    original_amount: Optional[float] = 0.0
     original_currency: str = "CAD"
     cad_amount: Optional[float] = None
     product_id: Optional[str] = None
@@ -138,14 +138,17 @@ class ProductLine:
 
 @dataclass
 class Opportunity:
-    """Salesforce Opportunity record with membership and product linkages."""
+    """Salesforce Opportunity record with membership and product linkages.
+
+    `original_amount=None` means the amount was not provided (unavailable); it is never treated as zero.
+    """
     opportunity_id: str
     name: str
     account_id: str
     account_name: str
     owner: str = ""
     stage: str = ""
-    original_amount: float = 0.0
+    original_amount: Optional[float] = 0.0
     original_currency: str = "CAD"
     cad_amount: Optional[float] = None
     close_date: Optional[str] = None
@@ -171,10 +174,11 @@ class Opportunity:
         if isinstance(self.verification_status, str):
             self.verification_status = MembershipVerificationStatus(self.verification_status)
         if self.cad_amount is None:
-            if self.original_currency.upper() == "CAD":
-                self.cad_amount = float(self.original_amount) if self.original_amount is not None else 0.0
+            if (self.original_currency or "").upper() == "CAD" and self.original_amount is not None:
+                self.cad_amount = float(self.original_amount)
             else:
-                # Non-CAD opportunities without an explicit cad_amount remain None (unconverted)
+                # Non-CAD (or unknown-currency) opportunities without an explicit cad_amount remain None (unconverted),
+                # and a missing amount stays unavailable rather than becoming zero.
                 self.cad_amount = None
 
 

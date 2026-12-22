@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from enum import Enum
@@ -104,7 +105,12 @@ def parse_close_date_quarter(close_date: Optional[str]) -> Tuple[Optional[int], 
     """
     if not close_date or not isinstance(close_date, str):
         return None, None
+    return _parse_close_date_quarter(close_date)
 
+
+@lru_cache(maxsize=32768)
+def _parse_close_date_quarter(close_date: str) -> Tuple[Optional[int], Optional[str]]:
+    """Pure function of the date text (memoised: a dataset repeats the same few hundred dates many times per run)."""
     date_str = close_date.strip().split("T")[0]
     match = re.match(r"^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$", date_str)
     if not match:
@@ -140,9 +146,9 @@ def get_opportunity_cad_amount(
     if basis == AmountBasis.TOTAL:
         if opp.cad_amount is not None:
             return round(float(opp.cad_amount), 2)
-        if opp.original_currency and opp.original_currency.upper() == "CAD":
-            return round(float(opp.original_amount), 2) if opp.original_amount is not None else 0.0
-        # Non-CAD with missing conversion
+        if opp.original_currency and opp.original_currency.upper() == "CAD" and opp.original_amount is not None:
+            return round(float(opp.original_amount), 2)
+        # Missing amount, or non-CAD / unknown currency with no verified conversion: unavailable, never zero
         return None
 
     elif basis == AmountBasis.SECURITY:
@@ -153,7 +159,7 @@ def get_opportunity_cad_amount(
 
         sec_names = {p.lower() for p in security_product_names} if security_product_names else set()
         sec_sum = Decimal("0.0")
-        has_unconverted_product = False
+        has_unavailable_product = False
 
         for p in opp.products:
             is_sec = False
@@ -163,15 +169,26 @@ def get_opportunity_cad_amount(
                 is_sec = True
 
             if is_sec:
-                if p.cad_amount is not None:
-                    sec_sum += Decimal(str(p.cad_amount))
-                elif p.original_currency and p.original_currency.upper() == "CAD":
-                    sec_sum += Decimal(str(p.original_amount or 0.0))
+                line_amount = _product_cad_amount(p)
+                if line_amount is None:
+                    has_unavailable_product = True
                 else:
-                    has_unconverted_product = True
+                    sec_sum += line_amount
 
+        if has_unavailable_product:
+            # A Security line without a verified CAD amount makes the Security total unavailable, not a smaller total.
+            return None
         return float(sec_sum.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
+    return None
+
+
+def _product_cad_amount(p: ProductLine) -> Optional[Decimal]:
+    """Verified CAD amount of one product line, or None when it is unavailable (missing or unconverted)."""
+    if p.cad_amount is not None:
+        return Decimal(str(p.cad_amount))
+    if p.original_currency and p.original_currency.upper() == "CAD" and p.original_amount is not None:
+        return Decimal(str(p.original_amount))
     return None
 
 
@@ -193,6 +210,9 @@ def calculate_product_totals(
     all_prod_sum = Decimal("0.0")
     classified_count = 0
     unclassified_count = 0
+    unavailable_lines = 0
+    sec_unavailable = False
+    oem_unavailable = False
 
     if not opp.products:
         completeness = "empty" if opp.product_extraction_status == "empty" else "unavailable"
@@ -209,16 +229,21 @@ def calculate_product_totals(
         }
 
     for p in opp.products:
-        p_amt = Decimal(str(p.cad_amount if p.cad_amount is not None else (p.original_amount if (p.original_currency or "").upper() == "CAD" else 0.0)))
-        all_prod_sum += p_amt
-
+        p_amt = _product_cad_amount(p)
         is_sec = (p.product_name.strip().lower() in sec_names) or (p.raw_attributes.get("is_security") is True)
         is_oem = (p.product_name.strip().lower() in oem_names) or (p.raw_attributes.get("is_oem") is True)
 
-        if is_sec:
-            sec_sum += p_amt
-        if is_oem:
-            oem_sum += p_amt
+        if p_amt is None:
+            # Unavailable amount (missing or unconverted currency): never counted as zero.
+            unavailable_lines += 1
+            sec_unavailable = sec_unavailable or is_sec
+            oem_unavailable = oem_unavailable or is_oem
+        else:
+            all_prod_sum += p_amt
+            if is_sec:
+                sec_sum += p_amt
+            if is_oem:
+                oem_sum += p_amt
 
         if is_sec or is_oem or ("is_security" in p.raw_attributes or "is_oem" in p.raw_attributes):
             classified_count += 1
@@ -226,19 +251,20 @@ def calculate_product_totals(
             unclassified_count += 1
 
     reconciliation_diff = 0.0
-    if total_cad is not None:
+    if total_cad is not None and unavailable_lines == 0:
         reconciliation_diff = float(abs(Decimal(str(total_cad)) - all_prod_sum).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
     return {
         "opportunity_id": opp.opportunity_id,
         "total_opportunity_amount": total_cad,
-        "security_amount": float(sec_sum.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
-        "oem_amount": float(oem_sum.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+        "security_amount": None if sec_unavailable else float(sec_sum.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+        "oem_amount": None if oem_unavailable else float(oem_sum.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
         "product_line_count": len(opp.products),
         "classified_line_count": classified_count,
         "unclassified_line_count": unclassified_count,
+        "unavailable_line_count": unavailable_lines,
         "reconciliation_difference": reconciliation_diff,
-        "completeness": "verified_complete" if unclassified_count == 0 else "partial",
+        "completeness": "verified_complete" if unclassified_count == 0 and unavailable_lines == 0 else "partial",
     }
 
 
@@ -957,6 +983,7 @@ def calculate_data_quality(
     unconverted_currencies = 0
     missing_probs = 0
     prod_failures = 0
+    failed_extractions = 0
     unclassified_lines = 0
     conflicts_count = 0
     diagnostics_notes: List[str] = []
@@ -1005,6 +1032,8 @@ def calculate_data_quality(
         # Product extraction quality
         if opp.product_extraction_status in ("failed", "pending") and not opp.products:
             prod_failures += 1
+            if opp.product_extraction_status == "failed":
+                failed_extractions += 1
 
         for p in opp.products:
             p_name = p.product_name.strip().lower()
@@ -1038,10 +1067,15 @@ def calculate_data_quality(
             )
 
     # Completeness assessment
-    if unverified > 0 or conflicts_count > 0 or unconverted_currencies > 0 or scope_gap:
+    if unverified > 0 or conflicts_count > 0 or unconverted_currencies > 0 or failed_extractions > 0 or scope_gap:
         completeness = "partial" if verified_rel > 0 else "degraded"
     else:
         completeness = "complete"
+
+    if failed_extractions > 0:
+        diagnostics_notes.append(
+            f"{failed_extractions} opportunity(ies) have failed product extraction, so Security-only amounts are incomplete."
+        )
 
     if unconverted_currencies > 0:
         diagnostics_notes.append(f"{unconverted_currencies} opportunity(ies) with non-CAD currencies have no verified CAD conversion.")

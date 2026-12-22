@@ -30,7 +30,11 @@ sales_dashboard_manager/
 │   └── report_core.js          # JavaScript port of the calculation semantics used inside exported reports
 ├── scripts/
 │   ├── verify_metrics.py       # Milestone 3 calculation verification CLI
-│   └── verify_dashboard.py     # Milestone 4 dashboard/report/JS consistency verification CLI
+│   ├── verify_dashboard.py     # Milestone 4 dashboard/report/JS consistency verification CLI
+│   ├── verify_m5_5_acceptance.py  # Milestone 5 offline extraction-to-dashboard acceptance (headless Chrome)
+│   ├── verify_m6_4_acceptance.py  # Milestone 6 installed-extension attempt + labelled fixture fallback
+│   ├── benchmark_m7_3.py       # Milestone 7 local synthetic performance benchmark
+│   └── verify_m7_5_acceptance.py  # Milestone 7 consolidated offline acceptance runner
 ├── extension/                  # Chrome/Edge extension (offline extraction and fixture execution; live collection gated)
 └── tests/                      # Automated test suite (counts in MILESTONE_5_HANDOFF.md; tests/js/parity_runner.js for node)
 ```
@@ -115,19 +119,48 @@ Results:
 
 M6.1 verification on 2026-12-18: **510 pytest tests passed**. M6.2 verification on 2026-12-18: **513 pytest tests** passed. M6.3 verification on 2026-12-18: **518 pytest tests** passed. M6.4 verification on 2026-12-18: **521 pytest tests** passed. Installed-popup browser execution was unavailable in CDP, explicitly reported by `verify_m6_4_acceptance.py`; M5.5 headless-Chrome DOM acceptance passed separately. The metrics verifier passed; all **93 dashboard consistency checks** passed; Python compilation, JavaScript syntax, manifest JSON, and patch whitespace checks passed. See `MILESTONE_6_HANDOFF.md` for the detailed test record and remaining considerations.
 
+## Installation prerequisites
+
+- macOS (developed and verified on macOS arm64) with **Python 3.14.5**. Create the environment and install dependencies:
+
+```bash
+cd /Users/shaeshanibm/Documents/sales_dashboard_manager
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+```
+
+- **Node.js** (v26.5.0 used; needs built-in `WebSocket`/`fetch`) for the extension and JavaScript parity tests.
+- **Google Chrome** at `/Applications/Google Chrome.app` for the headless-render and M5.5/M6.4 browser checks. Without Node or Chrome those checks are skipped or mocked and are labelled as such, never reported as browser evidence.
+- Free loopback ports **8501** (dashboard) and **8502** (receiver). Never run pytest, the verifier scripts and the acceptance runner at the same time.
+- Real use additionally needs a local, gitignored `config/employees.json` (copy `config/employees.example.json` and replace the fictional names) and the unpacked extension (see *Extension pairing*).
+
 ## Testing and Verification
 
 ```bash
 cd /Users/shaeshanibm/Documents/sales_dashboard_manager
+.venv/bin/python scripts/verify_m7_5_acceptance.py     # consolidated offline acceptance (all checks below + security scan + benchmark)
 .venv/bin/python -m compileall -q app.py dashboard scripts tests   # syntax
 .venv/bin/python -m pytest -q                                       # full suite
 .venv/bin/python scripts/verify_metrics.py                          # M3 engine verification
 .venv/bin/python scripts/verify_dashboard.py                        # M4 dashboard/report/JS consistency
 ```
 
-Actual results at the end of Milestone 4: **237 passed, 0 failed, 0 skipped** (35 Streamlit AppTest, 74 view-model, 22 targets, 14 report/export including 2 headless-Chrome renders of exported HTML, 6 node JavaScript parity, 13 datasets, 73 Milestone 1-3). `verify_metrics.py`: all checks passed. `verify_dashboard.py`: 93 consistency checks passed (including 84 Python-vs-JavaScript cases). Node.js is required for the JS parity tests and Chrome/Chromium for the two headless render tests (they skip, with a reason, if unavailable). Streamlit AppTest does not execute the exported report's JavaScript; that is covered by the node parity tests and headless render.
+### Consolidated offline acceptance (Milestone 7.5)
 
-Current M6.6 offline verification (2026-12-19): **524 passed, 0 failed, 0 skipped**. This includes the authenticated fixture collector -> paired receiver -> isolated synthetic persistence -> Streamlit AppTest path. The same-account fixture rendered Employee A at $1,500,000, Employee B at $1,250,000, and Entire Team at $1,750,000 across three unique opportunities. `verify_metrics.py` passed all seven hand-calculated fixtures; `verify_dashboard.py` passed all 93 consistency checks; `verify_m5_5_acceptance.py` passed in headless Chrome. `verify_m6_4_acceptance.py` reported **INSTALLED EXTENSION: UNAVAILABLE** because this Chrome/CDP environment cannot expose `chrome.runtime` in the popup; its separate M5.5 fallback passed and is not represented as installed-extension success.
+`scripts/verify_m7_5_acceptance.py` runs the static checks, the complete pytest suite (counted from a JUnit file), the financial, dashboard-consistency, M5 and M6 verifiers, 12 direct business-acceptance assertions, a traceability check of ten business areas to executed tests, a repository security/confidentiality scan, the local benchmark and a check that real `data/`/`config/` files and Git `HEAD` were not changed. Every check is reported as **PASS**, **FAIL**, **SKIPPED** (with the reason) or **WARN**; the exit status is non-zero only when something FAILED. Options: `--skip-pytest`, `--skip-benchmark`, `--render`, `--json PATH`, `--junit PATH`. It uses fictional fixtures and temporary storage and never contacts IBM Sales Cloud.
+
+Result on 2026-12-22 (macOS arm64, Python 3.14.5, Node v26.5.0, Chrome present): **51 passed, 0 failed, 1 skipped, 1 warning**.
+
+- pytest: **929 passed, 0 failed, 0 skipped** (253 s). Of these, 321 are in Node-executing modules and 405 are the new Milestone 7 tests (regression, resilience, performance, usability).
+- `verify_metrics.py`: all seven hand-calculated fixtures passed. `verify_dashboard.py`: all **93** consistency checks passed. `verify_m5_5_acceptance.py`: passed, executed in headless Chrome (same-account fixture: A $1,500,000, B $1,250,000, Entire Team 3 unique $1,750,000).
+- **Skipped:** the M6.4 installed-extension run is *unavailable* here (Chrome CDP cannot expose `chrome.runtime` in `popup.html`); only its labelled fixture fallback passed.
+- **Warning:** real employee names from the local configuration appear in committed documentation and a few tests (organisational names only; owner decision required, see `MILESTONE_7_HANDOFF.md`).
+- Security scan of the 148 files that could be committed: no credentials, tokens, session ids, production opportunity data, confidential HTML captures or local snapshots found; manifest least privilege and the production collection gate unchanged.
+- Measured performance (synthetic, one machine, no thresholds): at 5,000 opportunities a cold load is about 0.27 s, an employee-view toggle about 0.17 s with the cached dataset; at 1,000 about 0.03 s and 0.08 s. Details in `MILESTONE_7_HANDOFF.md`.
+
+**These results prove offline behaviour on fictional fixtures only. They do not show that the extension works against the real IBM Sales Cloud and they do not verify the financial accuracy of production data.**
+
+History of the suite: Milestone 4 **237**; M5.4R **483**; M6.1 **510**; M6.6 **524**; M7.1 **760**; M7.2 **858**; M7.3 **912**; M7.4/M7.5 **929**. Node.js is required for the JS parity tests and Chrome/Chromium for the headless render tests (they skip, with a reason, if unavailable). Streamlit AppTest does not execute the exported report's JavaScript; that is covered by the node parity tests and headless render.
 
 ## Launching the dashboard
 
@@ -291,8 +324,11 @@ The dashboard continues to consume accepted schema 3.0 payloads with six employe
 - Official quota attainment requires verified credited sales, which are not collected.
 - Unconverted non-CAD amounts are excluded and flagged.
 - Exported-report interactivity is verified through node parity tests and headless rendering, not scripted browser clicks.
+- Financial totals have been verified only against hand-calculated synthetic fixtures; nothing has been reconciled with actual ISC records, so production financial accuracy is unverified.
+- Measured performance covers local analytics and reporting on synthetic data (up to 5,000 opportunities, one machine); browser chart rendering and live ISC collection speed were not measured.
+- Real employee names appear in committed documentation and tests (see the M7.5 security finding in `MILESTONE_7_HANDOFF.md`).
 
-**Milestone 7 readiness:** offline M6 development and regression verification are complete with no known offline blockers. Milestone 7 implementation is not authorized by this handoff. Final live acceptance, selector calibration, production-record reconciliation, and any separate approval to activate production collection must happen first.
+**Milestone 7 status:** M7.1–M7.5 are complete offline (regression and edge cases, failure handling and recovery, performance and consistency, Associate Partner usability, final integration and acceptance). Nothing is committed. Live acceptance is a separate, not-yet-started stage (proposed as Milestone 8): explicit authorization, live selector calibration, a supervised pilot, reconciliation against actual ISC records, and separate approval before production collection can be activated. Production collection stays gated until then. See `MILESTONE_7_HANDOFF.md` for the exact results, limitations and the deferred live-acceptance requirements.
 
 ## Milestone 5 plan and integration requirements
 M5.1R scope correction and opportunity membership migration (done) -> M5.2R Opportunity Team extraction (done offline) -> M5.3R Cadence navigation, filters and collection orchestration (done offline) -> M5.4R popup, local configuration, progress and schema adapter (done; production gated) -> M5.5R offline end-to-end acceptance (complete offline; live collection remains gated).

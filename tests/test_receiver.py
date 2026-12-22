@@ -360,7 +360,8 @@ def test_atomic_replace_failure_preserves_existing_snapshot(receiver_server, mon
     assert send(server, payload=make_payload(employee), token=token)[0] == 201
     original = paths.production_payload_file().read_bytes()
     monkeypatch.setattr(receiver.os, "replace", lambda *_args: (_ for _ in ()).throw(OSError("disk failure")))
-    assert send(server, payload=make_payload(employee), token=token)[0] == 422
+    # M7.2: a storage failure is reported as a retryable 503, distinct from a 422 payload rejection.
+    assert send(server, payload=make_payload(employee), token=token)[0] == 503
     assert paths.production_payload_file().read_bytes() == original
     assert not list(paths.data_dir().glob(".*.tmp"))
 
