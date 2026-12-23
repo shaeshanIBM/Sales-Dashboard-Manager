@@ -2,16 +2,16 @@
 
 A local manager sales dashboard for a sales manager and four direct reports (names are configured locally in `config/employees.json`; examples in this repository are fictional).
 
-## Release candidate 1.0.0-rc1 (offline) — start here
+## Release candidate 1.0.0-rc.2 (offline) — start here
 
-Version `1.0.0-rc1` (see `VERSION`) is an **offline release candidate**. It is **not production validated**: production collection stays gated (`gateProduction()` in `extension/collector_execution.js`) pending authorized live ISC selector calibration, a supervised pilot, production financial reconciliation and the manager's acceptance. Nothing is committed or pushed by the release tooling. One owner/security decision is open (L9): a real Chrome sends no `Origin` on extension GET requests, so the receiver rejects `/identity` and `/config` and real extension pairing does not complete. It is documented, not worked around.
+Version `1.0.0-rc.2` (see `VERSION`) is an **offline release candidate**. It is **not production validated**: production collection stays gated (`gateProduction()` in `extension/collector_execution.js`) pending authorized live ISC selector calibration, a supervised pilot, production financial reconciliation and the manager's acceptance. Nothing is committed or pushed by the release tooling. One owner/security decision is open (L9): a real Chrome sends no `Origin` on extension GET requests, so the receiver rejects `/identity` and `/config` and real extension pairing does not complete. It is documented, not worked around.
 
 Exact commands (macOS arm64, Python 3.14, Node.js; the package is built with `python3 scripts/build_release.py build --with-wheelhouse`):
 
 ```bash
 # 1. Receive and check the package
-shasum -a 256 -c sales-dashboard-manager-1.0.0-rc1.tar.gz.sha256
-tar -xzf sales-dashboard-manager-1.0.0-rc1.tar.gz && cd sales-dashboard-manager-1.0.0-rc1
+shasum -a 256 -c sales-dashboard-manager-1.0.0-rc.2.tar.gz.sha256
+tar -xzf sales-dashboard-manager-1.0.0-rc.2.tar.gz && cd sales-dashboard-manager-1.0.0-rc.2
 shasum -a 256 -c SHA256SUMS
 # 2. Install offline from the bundled wheelhouse (no network, no PyPI)
 ./install.sh --python python3.14 --wheelhouse wheelhouse --dev --smoke-test
@@ -25,7 +25,7 @@ shasum -a 256 -c SHA256SUMS
 ./launch.sh --stop
 ```
 
-Read next: `docs/handover/RELEASE_NOTES.md`, `docs/handover/MANAGER_HANDOVER.md`, `docs/handover/ACCEPTANCE_CHECKLIST.md`, `docs/handover/KNOWN_LIMITATIONS.md`, `docs/handover/DISTRIBUTION_MANIFEST.md` and `docs/handover/DEVELOPER_GUIDE.md`. Release evidence (M8.6): **1044 pytest tests collected** (1044 passed in the development checkout; 1033 passed and 11 skipped in an unpacked package because those 11 need `.git`), `verify_m7_5_acceptance.py` **52 passed, 0 failed, 1 skipped (VER-4), 0 warnings**, `verify_install` 32/32, `smoke_test` 6/6, package verification 22/22. Details and the honest skip list: `docs/handover/TEST_EVIDENCE.md` section 11.
+Hand over with: `docs/handover/ASSOCIATE_PARTNER_QUICK_START.pdf` (one-page user guide) and `docs/handover/DEVELOPER_ONBOARDING_CHECKLIST.md` (setup session). Read next: `docs/handover/RELEASE_NOTES.md`, `docs/handover/MANAGER_HANDOVER.md`, `docs/handover/ACCEPTANCE_CHECKLIST.md`, `docs/handover/KNOWN_LIMITATIONS.md`, `docs/handover/DISTRIBUTION_MANIFEST.md` and `docs/handover/DEVELOPER_GUIDE.md`. Release evidence (M8.7, rc.2; rc1 evidence is M8.6): **1044 pytest tests collected** (1044 passed in the development checkout; 1033 passed and 11 skipped in an unpacked package because those 11 need `.git`), `verify_m7_5_acceptance.py` **52 passed, 0 failed, 1 skipped (VER-4), 0 warnings**, `verify_install` 32/32, `smoke_test` 6/6, package verification 22/22. Details and the honest skip list: `docs/handover/TEST_EVIDENCE.md` section 12 (rc.2) and section 11 (rc1).
 
 ## Architecture Overview
 
@@ -53,7 +53,7 @@ sales_dashboard_manager/
 │   ├── paths.py                # Separate sample and production storage locations
 │   ├── report.py               # Scoped, deduplicated HTML report builder
 │   └── report_core.js          # JavaScript port of the calculation semantics used inside exported reports
-├── VERSION                     # Release version (1.0.0-rc1)
+├── VERSION                     # Release version (1.0.0-rc.2)
 ├── requirements.lock.txt       # Exact verified runtime pins (offline/reproducible install)
 ├── requirements-dev.lock.txt   # Exact verified test-tool pins
 ├── install.sh / launch.sh      # Installer and launcher (see docs/handover/)

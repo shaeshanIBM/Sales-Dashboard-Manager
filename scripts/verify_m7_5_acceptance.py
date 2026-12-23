@@ -690,7 +690,7 @@ KNOWN_TEST_IDS = {"0065000000AbCdE", "006abcdefghijkl", "001000000000001AAA", "0
 FORBIDDEN_NAMES = {"opportunities.json", "synthetic_received.json", "employees.json", "targets.json", ".receiver_secret",
                    ".receiver_pairings.json", "receiver_status.json", ".env", "security_products.json", "sample_targets.json"}
 FORBIDDEN_SUFFIX = {".pem", ".key", ".p12", ".pfx", ".har", ".mhtml", ".csv", ".xlsx", ".xls", ".log", ".sqlite", ".db", ".pcap", ".cer"}
-HTML_ALLOWED = {"extension/popup.html", "report_template.html"}
+HTML_ALLOWED = {"extension/popup.html", "report_template.html", "docs/handover/ASSOCIATE_PARTNER_QUICK_START.html"}
 
 
 def check_security() -> None:

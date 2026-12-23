@@ -382,3 +382,70 @@ The tests and runners above were executed on the first build of this code. After
 ### 11.9 Workspace integrity after the runs
 
 `HEAD` unchanged (`37b4b18caeed`); nothing committed or pushed. The M7.5 runner's POST-1 compared the real `data/` and `config/` file digests before and after the whole run: unchanged. New generated output is under the git-ignored `dist/` only; temporary copies lived under `/tmp` and are not part of the workspace.
+
+## 12. M8.7 — Corrected release candidate 1.0.0-rc.2 (2026-12-23)
+
+Same single machine as section 11: **macOS (Darwin 25.6.0), arm64, CPython 3.14.5 (Homebrew `python3.14`), Chrome 159.0.8154.113 (branded), Node v26.5.0**. Synthetic data only. Nothing contacted IBM Sales Cloud or IBM Consulting Cadence. **Nothing was committed, pushed, published or distributed**; `HEAD` stays `4a7507b`.
+
+### 12.1 Why a new candidate, and what was compared
+
+- Git tag `v1.0.0-rc.1` (commit `5b73ee3`) contains no `VERSION`, `install.sh`, `launch.sh`, `Launch Sales Dashboard.command`, `dashboard/onboarding.py` or lock files (`git show v1.0.0-rc.1:VERSION` fails). The tag was not moved or rewritten.
+- The local rc1 build (`dist/sales-dashboard-manager-1.0.0-rc1`, manifest `git_head` `37b4b18`, `uncommitted_changes: true`) was compared file by file with `git ls-files` at `4a7507b`: **179 tracked files = 179 non-wheel entries in the rc1 manifest, identical SHA-256 for every one**. So the rc1 *contents* already matched the committed implementation; what was wrong was the metadata (name `1.0.0-rc1` vs tag `v1.0.0-rc.1`, `git_head` of an older commit, tag on an incomplete commit). The rc1 wheelhouse (38 wheels + info file) is byte-identical to the rc.2 wheelhouse.
+
+### 12.2 Changes made for rc.2 (all uncommitted; for review)
+
+| File | Change |
+|---|---|
+| `VERSION` | `1.0.0-rc1` → `1.0.0-rc.2` |
+| `requirements.lock.txt`, `requirements-dev.lock.txt` | Header comment only (version name); pins unchanged. Lock hashes in the manifest changed accordingly |
+| `docs/handover/RELEASE_NOTES.md` | Version marker `1.0.0-rc.2`; new section 0 (why rc.2 exists); title, commands, document table |
+| `docs/handover/DISTRIBUTION_MANIFEST.md`, `INSTALLATION_GUIDE.md`, `DEVELOPER_GUIDE.md`, `MANAGER_HANDOVER.md`, `ACCEPTANCE_CHECKLIST.md`, `README.md` | Current-release references changed from `1.0.0-rc1` to `1.0.0-rc.2`; evidence pointers |
+| `MILESTONE_8_HANDOFF.md`, `PROJECT_PLAN.md` | New M8.7 section; M8.6 text deliberately left as the record of `1.0.0-rc1`; "How to run" commands use rc.2 |
+| `scripts/build_release.py` | `REQUIRED_FILES` now also requires `DEVELOPER_ONBOARDING_CHECKLIST.md` and the quick-start `.html` and `.pdf` (48 → 51 required entries counted by CMP-1); everything under `docs/` is categorised `documentation` |
+| `scripts/verify_m7_5_acceptance.py` | `HTML_ALLOWED` gained exactly one path, `docs/handover/ASSOCIATE_PARTNER_QUICK_START.html` (see 12.4, finding 1) |
+| New | `docs/handover/ASSOCIATE_PARTNER_QUICK_START.html` (+ `.pdf`, one page, Letter, rendered with headless Chrome), `docs/handover/DEVELOPER_ONBOARDING_CHECKLIST.md` |
+
+No application, calculation, association, receiver, authentication or extension file was changed (`git status` shows none under `app.py`, `dashboard/`, `extension/`).
+
+### 12.3 Results
+
+| # | Check | Result |
+|---|---|---|
+| 1 | `compileall`; `node --check` on all extension, report and test JS files; `bash -n` on `install.sh`, `launch.sh`, `.command`; `git diff --check`; extension manifest JSON | All clean |
+| 2 | `pytest tests/` in the development checkout | **1044 passed, 0 failed, 0 skipped** (230 s) |
+| 3 | `verify_install.py --dev`; `smoke_test.py`; `launch.sh --check-only`; `onboarding.py --validate` (checkout) | **32 passed, 0 failed**; **6 passed, 0 failed**; OK, ports free; **VALID** |
+| 4 | `verify_metrics.py`; `verify_dashboard.py`; `verify_m5_5_acceptance.py`; `verify_m6_4_acceptance.py` | **ALL CHECKS PASSED**; **ALL 93 CONSISTENCY CHECKS PASSED**; **PASSED**; fixture/direct part **PASSED**, **installed extension UNAVAILABLE** (not a pass) |
+| 5 | `verify_m7_5_acceptance.py`, checkout, final code | **52 passed, 0 failed, 1 skipped (VER-4), 0 warnings**; pytest 1044/0/0; SEC-1…SEC-11 PASS (SEC-11 compared against the real local team names without displaying them); POST-1 and POST-2 PASS |
+| 6 | `build_release.py build --with-wheelhouse` | 221 manifest entries (183 files + 38 wheels; the info file is one of the 183), 1044 tests collected |
+| 7 | `build_release.py verify <archive>` | **21 passed, 0 failed, 0 skipped** (ARC-1 included; DOC-5 needs `--count-tests` and the extracted folder) |
+| 8 | `shasum -a 256 -c` for the `.sha256`, then `shasum -a 256 -c SHA256SUMS` after extraction to `/tmp` (outside the workspace) | Archive `OK`; 0 lines not `OK`; `install.sh`, `launch.sh`, `.command` executable; no `.venv`, `data/`, real config, backups or logs present |
+| 9 | `./install.sh --python python3.14 --wheelhouse wheelhouse --dev --smoke-test` with `HTTP(S)_PROXY` pointed at a dead address | Exit 0; "Offline mode"; `verify_install` **32 passed, 0 failed**; smoke **6 passed, 0 failed** |
+| 10 | `pip freeze` vs the two lock files; `pip check` | **38 packages, identical** (compared case/underscore-normalised); "No broken requirements found" |
+| 11 | `build_release.py verify . --installed --count-tests` | **22 passed, 0 failed, 0 skipped** (includes DOC-5: collected 1044 = documented 1044) |
+| 12 | `./launch.sh --background --no-browser`; `--status`; health endpoint; `--stop`; `--status` | RUNNING; `ok`; only `127.0.0.1:8501` listening; stopped cleanly; STOPPED; 0 listeners on 8501/8502 afterwards |
+| 13 | `pytest tests/` in the extracted package | **1033 passed, 0 failed, 11 skipped** (the 11 `test_release.py` tests that need `.git`; skipped by design) |
+| 14 | `verify_m7_5_acceptance.py` in the extracted package | **49 passed, 0 failed, 4 skipped, 0 warnings**. Skipped: STA-4 (no `.git`), PYT-2 (the 11 above), VER-4 (UNAVAILABLE), SEC-11 (package holds only the fictional team file) |
+| 15 | Quick-start PDF | One page (PDF page tree counted), Letter, rendered and inspected visually; contains no real names, only the fictional sample-data names |
+
+### 12.4 Problems found, and what was done
+
+| # | Finding | Resolution |
+|---|---|---|
+| 1 | The first `verify_m7_5_acceptance.py` run on the checkout **FAILED SEC-1** (51 passed, 1 failed, 1 skipped): the new quick-start `.html` is an HTML file outside the verifier's allow-list (which exists to catch captured ISC pages) | Allow-listed exactly that one path; re-run: 52 / 0 / 1. No other HTML path is allowed |
+| 2 | Real `config/targets.json` cannot be entered through the dashboard while the Browser-extension source has no verified snapshot (`app.py` stops before **Target configuration**) | Not changed (out of scope). Documented in the onboarding checklist section 5 |
+
+### 12.5 Evidence build versus final build
+
+Items 2–5 ran on the checkout; items 6–14 ran on the **evidence build** (archive SHA-256 `f26565f5…149a7`). The evidence in this section and the README pointer were added afterwards and the package was rebuilt. The two builds' manifests were compared: see the hand-off message for the result and the final archive SHA-256 (it cannot be stored inside the package it describes).
+
+### 12.6 Skipped, not tested, and not claimed
+
+| Item | Why |
+|---|---|
+| **Production ISC compatibility; actual sales accuracy** | Not validated. Live selector calibration, limited pilot, production financial reconciliation, IBM approvals and the manager's acceptance are outstanding. The production gate is unchanged |
+| Double-click of `Launch Sales Dashboard.command` (including any macOS Gatekeeper prompt); real `sudo` refusal | Not performed; only existence, mode and syntax (and a mocked check) |
+| Real installed-extension pairing/collection | Fails in a real Chrome (L9); committed verifiers report UNAVAILABLE/SKIPPED |
+| Install on a second machine, another macOS/Python version, Intel Mac, Windows, Linux; network install of the locked set; Python 3.15 as a supported version | Not tested; the wheelhouse is CPython 3.14 / macOS arm64 only |
+| Vulnerability scan of pinned packages; code signing of the archive | Not provided |
+| A non-technical person following the quick-start; a second, independent installer | Not done (single operator); the checklist section 12 records this at the handover session |
+| Re-rendering of the quick-start in other viewers/printers | Only Chrome's PDF output was inspected |

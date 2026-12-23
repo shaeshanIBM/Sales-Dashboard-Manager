@@ -1,8 +1,8 @@
 # Sales Dashboard Manager — Distribution Manifest
 
-<!-- release-version: 1.0.0-rc1 -->
+<!-- release-version: 1.0.0-rc.2 -->
 
-**Release:** 1.0.0-rc1 (offline release candidate). The machine-readable manifest is generated at build time and shipped **inside** the package as `RELEASE_MANIFEST.json` (with `SHA256SUMS`); this document explains what it lists, what is excluded and how to build and check it. It is not itself a list of hashes, because a file cannot contain its own hash.
+**Release:** 1.0.0-rc.2 (offline release candidate). The machine-readable manifest is generated at build time and shipped **inside** the package as `RELEASE_MANIFEST.json` (with `SHA256SUMS`); this document explains what it lists, what is excluded and how to build and check it. It is not itself a list of hashes, because a file cannot contain its own hash.
 
 ---
 
@@ -17,7 +17,7 @@
 | `dependency-definitions` | `requirements.txt`, `requirements-dev.txt`, `requirements.lock.txt`, `requirements-dev.lock.txt`, `VERSION` |
 | `runtime-dependencies` | `wheelhouse/*.whl` and `wheelhouse/WHEELHOUSE_INFO.txt` — **only** when built with `--with-wheelhouse` |
 | `tests-and-verification` | `tests/` (pytest suite, fictional fixtures, Node runners), `scripts/verify_*.py`, `scripts/benchmark_m7_3.py` |
-| `documentation` | `README.md`, `PROJECT_PLAN.md`, `MILESTONE_4…8_HANDOFF.md`, `docs/handover/*.md` |
+| `documentation` | `README.md`, `PROJECT_PLAN.md`, `MILESTONE_4…8_HANDOFF.md`, `docs/handover/*.md`, plus the Associate Partner quick-start in `docs/handover/` as `.html` (print source) and `.pdf` |
 
 Every entry records `path`, `size`, `sha256`, `category` and `mode`. The top of the manifest records the version, status statement, Git commit and whether uncommitted changes existed at build time, the SHA-256 of both lock files, the wheelhouse Python/platform (if any), the number of tests collected (`tests_collected`) and the list of excluded categories.
 
@@ -47,9 +47,9 @@ The Git history of the **development repository** still holds real organisationa
 Output (`dist/` is git-ignored):
 
 ```
-dist/sales-dashboard-manager-1.0.0-rc1/                 the package folder
-dist/sales-dashboard-manager-1.0.0-rc1.tar.gz           deterministic archive
-dist/sales-dashboard-manager-1.0.0-rc1.tar.gz.sha256    archive checksum
+dist/sales-dashboard-manager-1.0.0-rc.2/                 the package folder
+dist/sales-dashboard-manager-1.0.0-rc.2.tar.gz           deterministic archive
+dist/sales-dashboard-manager-1.0.0-rc.2.tar.gz.sha256    archive checksum
 ```
 
 - The file list is `git ls-files --cached --others --exclude-standard`: tracked files plus untracked files that are not ignored. **Nothing is committed by the build.**
@@ -59,7 +59,7 @@ dist/sales-dashboard-manager-1.0.0-rc1.tar.gz.sha256    archive checksum
 ## 4. Verify
 
 ```bash
-.venv/bin/python scripts/build_release.py verify dist/sales-dashboard-manager-1.0.0-rc1.tar.gz   # or the folder
+.venv/bin/python scripts/build_release.py verify dist/sales-dashboard-manager-1.0.0-rc.2.tar.gz   # or the folder
 .venv/bin/python scripts/build_release.py verify . --installed --count-tests   # inside an installed package; also re-collects tests
 shasum -a 256 -c SHA256SUMS                                           # plain-tool check of every file
 ```

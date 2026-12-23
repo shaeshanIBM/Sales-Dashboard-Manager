@@ -77,7 +77,8 @@ REQUIRED_FILES = [
 ] + [f"docs/handover/{n}.md" for n in (
     "QUICK_START", "USER_GUIDE", "INSTALLATION_GUIDE", "CONFIGURATION_GUIDE", "TROUBLESHOOTING", "ARCHITECTURE",
     "SECURITY_AND_PRIVACY", "TEST_EVIDENCE", "ACCEPTANCE_CHECKLIST", "KNOWN_LIMITATIONS", "MANAGER_HANDOVER",
-    "RELEASE_NOTES", "DISTRIBUTION_MANIFEST", "DEVELOPER_GUIDE")]
+    "RELEASE_NOTES", "DISTRIBUTION_MANIFEST", "DEVELOPER_GUIDE", "DEVELOPER_ONBOARDING_CHECKLIST")] + [
+    "docs/handover/ASSOCIATE_PARTNER_QUICK_START.html", "docs/handover/ASSOCIATE_PARTNER_QUICK_START.pdf"]
 EXECUTABLES = ["install.sh", "launch.sh", "Launch Sales Dashboard.command"]
 
 GATE_REASON = "production_collection_disabled_pending_approved_live_selectors"
@@ -125,7 +126,7 @@ def category_of(rel: str) -> str:
         return "dependency-definitions"
     if rel.startswith("tests/") or rel.startswith("scripts/"):
         return "tests-and-verification"
-    if rel.endswith(".md"):
+    if rel.endswith(".md") or rel.startswith("docs/"):
         return "documentation"
     return "application-source"
 

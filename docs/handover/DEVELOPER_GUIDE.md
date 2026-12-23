@@ -2,7 +2,7 @@
 
 **Audience:** an engineer who maintains or extends the dashboard. Read [ARCHITECTURE.md](ARCHITECTURE.md) for the design, [SECURITY_AND_PRIVACY.md](SECURITY_AND_PRIVACY.md) for the safeguards you must not weaken, and [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) for what is unproven.
 
-<!-- release-version: 1.0.0-rc1 -->
+<!-- release-version: 1.0.0-rc.2 -->
 
 ## 1. Set up a development checkout
 

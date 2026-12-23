@@ -1,4 +1,4 @@
-# Exact development/test dependency versions verified for release candidate 1.0.0-rc1 (CPython 3.14.5, macOS arm64).
+# Exact development/test dependency versions verified for release candidate 1.0.0-rc.2 (CPython 3.14.5, macOS arm64).
 # Install after requirements.lock.txt (./install.sh --dev --locked).
 iniconfig==2.3.1
 packaging==26.4

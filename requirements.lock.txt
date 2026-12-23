@@ -1,4 +1,4 @@
-# Exact runtime dependency versions verified for release candidate 1.0.0-rc1.
+# Exact runtime dependency versions verified for release candidate 1.0.0-rc.2.
 # Verified on CPython 3.14.5, macOS arm64 only (transitive closure of requirements.txt, generated from the
 # verified .venv with importlib.metadata). Other Python versions/platforms: use requirements.txt instead.
 # Used by: ./install.sh --locked   and   ./install.sh --wheelhouse DIR (offline, no index).

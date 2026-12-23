@@ -408,14 +408,20 @@ M6.1 verification (2026-12-18): **510 passed** in the complete pytest suite; rec
 - **Not done / not claimed:** live ISC selector calibration, supervised pilot, production financial validation, the manager's acceptance, enterprise approvals (RELEASE_NOTES E1-E10, T1-T3), IBM approval of the extension, other devices/OS/browsers, Python versions other than 3.14. Git history still contains real names (owner decision).
 - Not committed or pushed. Work stops after M8.6.
 
+### M8.7 – Corrected Release Candidate `1.0.0-rc.2` and Assisted-Handover Materials (OFFLINE; NOT PRODUCTION VALIDATED)
+
+- The M8.6 candidate above is recorded as `1.0.0-rc1`. Tag `v1.0.0-rc.1` (`5b73ee3`) predates the M8 files committed in `4a7507b` and is **not moved**; `VERSION` is now `1.0.0-rc.2`. See `docs/handover/RELEASE_NOTES.md` section 0.
+- New: `docs/handover/ASSOCIATE_PARTNER_QUICK_START.html`/`.pdf` (one page), `docs/handover/DEVELOPER_ONBOARDING_CHECKLIST.md`; builder requires them. No application code changed. Evidence: `TEST_EVIDENCE.md` section 12.
+- Not committed, pushed, published or distributed. Live ISC collection stays gated.
+
 ## How to run
 
 ```bash
 cd /Users/shaeshanibm/Documents/sales_dashboard_manager
 
-# 0. Release candidate (1.0.0-rc1): build, verify, install offline
+# 0. Release candidate (1.0.0-rc.2): build, verify, install offline
 python3 scripts/build_release.py build --with-wheelhouse     # -> dist/ (archive, .sha256, manifest); run from a git checkout
-python3 scripts/build_release.py verify dist/sales-dashboard-manager-1.0.0-rc1.tar.gz
+python3 scripts/build_release.py verify dist/sales-dashboard-manager-1.0.0-rc.2.tar.gz
 ./install.sh --python python3.14 --wheelhouse wheelhouse --dev --smoke-test   # inside the unpacked package, no network
 .venv/bin/python scripts/build_release.py verify . --installed --count-tests
 

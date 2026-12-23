@@ -1,12 +1,17 @@
 # Milestone 8 Handoff – M8.1–M8.6 Installation, Launcher, Manager Onboarding, Handover Documentation, Clean-Install Acceptance & Offline Release Candidate
 
-Status: **Milestones 8.1, 8.2, 8.3, 8.4 (including its cleanup), 8.5 (clean-installation and offline release acceptance) and 8.6 (final offline release candidate `1.0.0-rc1` and handover preparation) are complete offline, with one open blocking finding (real-extension pairing, L9, below).** The release candidate is **not production validated**. Not committed, not pushed. Live acceptance (formerly called M8.5 in earlier plans) has **not** been started.
+Status: **Milestones 8.1, 8.2, 8.3, 8.4 (including its cleanup), 8.5 (clean-installation and offline release acceptance) and 8.6 (final offline release candidate `1.0.0-rc1` and handover preparation) are complete offline, with one open blocking finding (real-extension pairing, L9, below).** The release candidate is **not production validated**. The M8 work is committed and pushed (`4a7507b`); the corrected candidate `1.0.0-rc.2` (M8.7 below) is not yet committed. Live acceptance (formerly called M8.5 in earlier plans) has **not** been started.
 
 Milestones 1–7 provided verified financial calculations, Opportunity Team association, deduplicated multi-employee view models, authenticated loopback receiver security, and comprehensive regression/acceptance testing on synthetic data. Milestone 8.1 established a reproducible local installation process, Milestone 8.2 delivered a local application launcher tailored for macOS and supported POSIX workstations, Milestone 8.3 delivered manager onboarding, configuration validation, and backup/restoration workflows, and Milestone 8.4 delivers the user documentation and developer/manager handover package in `docs/handover/`.
 
 **Intended production functionality is not the same as verified functionality.** Everything verified so far is **offline, on synthetic data and fixtures**. The live IBM Consulting Cadence path (NQ, NQ+1, NQ+2, NQ+3; IBM Cons Market = CAN BU; Offering Market = Cybersecurity; Opportunity Team membership) is designed but disabled and has never been run against the live system.
 
 **Still outstanding (not claimed as verified anywhere):** authorized live selector calibration, limited pilot testing, production financial validation, and the manager's acceptance.
+
+## M8.7 – Corrected Release Candidate `1.0.0-rc.2` and Assisted-Handover Materials (OFFLINE; NOT PRODUCTION VALIDATED)
+
+The sections below record `1.0.0-rc1` as it was built in M8.6. The M8 files were committed and pushed afterwards (`4a7507b`); the tag `v1.0.0-rc.1` (commit `5b73ee3`) predates them and was **not moved**. `VERSION` is now **`1.0.0-rc.2`** and every current-release reference (package/archive names, release notes marker, manifest, installation guide, README) uses it. Added: `docs/handover/ASSOCIATE_PARTNER_QUICK_START.html` + `.pdf` (one page, fictional mock-ups) and `docs/handover/DEVELOPER_ONBOARDING_CHECKLIST.md`; `scripts/build_release.py` now requires them and files everything under `docs/` in the `documentation` category. No application, calculation, receiver or extension code changed. Evidence: `docs/handover/TEST_EVIDENCE.md` section 12. The rc.2 changes are **uncommitted** until reviewed; commit, then rebuild the package so the manifest records a clean tree.
+
 
 ## M8.6 – Final Offline Release Candidate and Handover Preparation (COMPLETED OFFLINE; ONE OPEN BLOCKER; NOT PRODUCTION VALIDATED)
 

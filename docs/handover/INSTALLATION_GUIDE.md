@@ -67,12 +67,12 @@ Typical choices:
 
 ### 2.1 Install the release package offline
 
-The release candidate is delivered as `sales-dashboard-manager-1.0.0-rc1.tar.gz` (plus `.sha256`) containing a `wheelhouse/` folder. The wheels are for **CPython 3.14 on macOS arm64**; `--python python3.14` selects that interpreter even if your default `python3` is another version.
+The release candidate is delivered as `sales-dashboard-manager-1.0.0-rc.2.tar.gz` (plus `.sha256`) containing a `wheelhouse/` folder. The wheels are for **CPython 3.14 on macOS arm64**; `--python python3.14` selects that interpreter even if your default `python3` is another version.
 
 ```bash
-shasum -a 256 -c sales-dashboard-manager-1.0.0-rc1.tar.gz.sha256      # must print ": OK"
-tar -xzf sales-dashboard-manager-1.0.0-rc1.tar.gz
-cd sales-dashboard-manager-1.0.0-rc1
+shasum -a 256 -c sales-dashboard-manager-1.0.0-rc.2.tar.gz.sha256      # must print ": OK"
+tar -xzf sales-dashboard-manager-1.0.0-rc.2.tar.gz
+cd sales-dashboard-manager-1.0.0-rc.2
 shasum -a 256 -c SHA256SUMS                                           # every line must end in ": OK"
 ./install.sh --python python3.14 --wheelhouse wheelhouse --dev --smoke-test
 .venv/bin/python scripts/build_release.py verify . --installed --count-tests
@@ -161,7 +161,7 @@ Running directly (what the installer prints, equivalent to the launcher):
    (or set `SALES_DASHBOARD_ALLOWED_ORIGINS` yourself). Only an exact `chrome-extension://` plus 32 lowercase letters (a–p) is accepted.
 4. In the dashboard choose **Browser extension** as the data source, then in the extension popup press **Pair local receiver** and approve the request in the sidebar **Extension pairing** panel.
 
-> **Status of the extension installation (release candidate 1.0.0-rc1):** loading the `extension/` folder unpacked in developer mode is the **only** installation route provided. It has **not been approved by IBM** for use on a managed workstation — obtain that approval first ([RELEASE_NOTES.md](RELEASE_NOTES.md) section 5, E1). Also, **pairing from a real installed Chrome currently fails** (open finding L9 in [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md): Chrome sends no `Origin` header on the extension's `GET` requests and the receiver rejects them by design), and production collection is disabled. Steps 3–4 therefore describe the intended procedure for an authorised engineer once those items are resolved; they were not demonstrated end to end with a real browser.
+> **Status of the extension installation (release candidate 1.0.0-rc.2):** loading the `extension/` folder unpacked in developer mode is the **only** installation route provided. It has **not been approved by IBM** for use on a managed workstation — obtain that approval first ([RELEASE_NOTES.md](RELEASE_NOTES.md) section 5, E1). Also, **pairing from a real installed Chrome currently fails** (open finding L9 in [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md): Chrome sends no `Origin` header on the extension's `GET` requests and the receiver rejects them by design), and production collection is disabled. Steps 3–4 therefore describe the intended procedure for an authorised engineer once those items are resolved; they were not demonstrated end to end with a real browser.
 
 The extension asks Chrome for only `activeTab`, `scripting` and `storage`, plus access to `http://127.0.0.1:8502/*`. See [SECURITY_AND_PRIVACY.md](SECURITY_AND_PRIVACY.md).
 

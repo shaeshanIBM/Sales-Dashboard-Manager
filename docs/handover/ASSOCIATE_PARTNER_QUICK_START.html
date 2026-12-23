@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sales Dashboard Manager - Quick Start for the Associate Partner</title>
+<!--
+  One-page, print-ready quick-start. Source of ASSOCIATE_PARTNER_QUICK_START.pdf.
+  All names, accounts and amounts are FICTIONAL (taken from the built-in Sample data). No image files are used.
+  Regenerate the PDF (Letter, one page):
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --disable-gpu --no-pdf-header-footer \
+      --user-data-dir=/tmp/qs_pdf_profile --print-to-pdf=docs/handover/ASSOCIATE_PARTNER_QUICK_START.pdf \
+      file://$PWD/docs/handover/ASSOCIATE_PARTNER_QUICK_START.html
+-->
+<style>
+  @page { size: Letter; margin: 0.35in 0.4in; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; font-size: 9.4pt; line-height: 1.3; color: #161616; }
+  header { border-bottom: 2.5px solid #0f62fe; padding-bottom: 3px; margin-bottom: 5px; display: flex; justify-content: space-between; align-items: baseline; }
+  h1 { font-size: 15pt; margin: 0; color: #0f62fe; letter-spacing: -0.2px; }
+  .ver { font-size: 7.5pt; color: #525252; text-align: right; }
+  .notice { background: #fcf4d6; border-left: 4px solid #f1c21b; padding: 4px 7px; margin-bottom: 7px; font-size: 9.4pt; }
+  .cols { display: grid; grid-template-columns: 1.08fr 1fr; gap: 0 12px; }
+  .step { display: grid; grid-template-columns: 17px 1fr; gap: 6px; margin-bottom: 5px; break-inside: avoid; }
+  .n { width: 17px; height: 17px; border-radius: 50%; background: #0f62fe; color: #fff; font-weight: 700; font-size: 8.5pt; text-align: center; line-height: 17px; margin-top: 1px; }
+  h2 { font-size: 9.6pt; margin: 0 0 1px 0; color: #0f62fe; }
+  p { margin: 0 0 2px 0; }
+  ul { margin: 1px 0 1px 12px; padding: 0; }
+  li { margin: 0 0 1px 0; }
+  b.k { color: #0043ce; }
+  code, .kbd { font-family: Menlo, Consolas, monospace; font-size: 7.6pt; background: #f2f4f8; border: 1px solid #dde1e6; border-radius: 2px; padding: 0 2px; }
+  /* Fictional screen mock-up */
+  .mock { border: 1px solid #8d8d8d; border-radius: 4px; margin: 3px 0 4px 0; background: #fff; font-size: 7.8pt; overflow: hidden; }
+  .mock .bar { background: #393939; color: #fff; padding: 1px 6px; font-size: 6.6pt; }
+  .mock .body { padding: 3px 6px 4px 6px; }
+  .mock .banner { background: #fcf4d6; border: 1px solid #f1c21b; padding: 1px 4px; font-weight: 700; font-size: 6.6pt; margin-bottom: 2px; }
+  .mock .sel span { display: inline-block; border: 1px solid #c6c6c6; border-radius: 8px; padding: 0 5px; margin: 0 2px 2px 0; }
+  .mock .sel span.on { background: #0f62fe; color: #fff; border-color: #0f62fe; font-weight: 700; }
+  .mock .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; margin-top: 2px; }
+  .mock .card { border: 1px solid #dde1e6; background: #f4f4f4; padding: 1px 3px; }
+  .mock .card small { display: block; color: #525252; font-size: 5.6pt; text-transform: uppercase; }
+  .mock .card strong { font-size: 8.2pt; }
+  .mock .note { color: #525252; font-style: italic; margin-top: 2px; }
+  .mock table { border-collapse: collapse; width: 100%; margin-top: 2px; }
+  .mock th, .mock td { border: 1px solid #dde1e6; padding: 0 3px; text-align: right; }
+  .mock th:first-child, .mock td:first-child { text-align: left; }
+  .mock th { background: #e0e0e0; }
+  .cap { text-align: center; font-size: 6.4pt; color: #6f6f6f; margin: -2px 0 4px 0; }
+  table.t { border-collapse: collapse; width: 100%; margin: 2px 0; }
+  table.t td { border: 1px solid #dde1e6; padding: 1px 4px; vertical-align: top; }
+  table.t td:first-child { white-space: nowrap; font-weight: 700; background: #f4f4f4; width: 1%; }
+  .support { border: 1.5px solid #0f62fe; border-radius: 4px; padding: 3px 7px; margin-top: 3px; background: #edf5ff; }
+  .blank { display: inline-block; border-bottom: 1px solid #161616; min-width: 120px; height: 9px; vertical-align: bottom; }
+  footer { margin-top: 5px; border-top: 1px solid #c6c6c6; padding-top: 2px; font-size: 6.6pt; color: #525252; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sales Dashboard Manager &mdash; Quick Start</h1>
+  <div class="ver">For the IBM Consulting Associate Partner &middot; use after the setup session<br>Release candidate 1.0.0-rc.2 &middot; one page</div>
+</header>
+
+<div class="notice"><b>Please read first.</b> Today the dashboard shows <b>fictional Sample data only</b>. The connection to IBM Sales Cloud is <b>switched off on purpose</b> and has not been tested live, and no figure has been checked against real IBM sales records. <b>Do not present any number from this dashboard as a real sales result.</b> Everything below (names, companies, dollars) is fictional.</div>
+
+<div class="cols">
+<div>
+
+  <div class="step"><div class="n">1</div><div>
+    <h2>Open the application</h2>
+    <p>In Finder open the <b>Sales Dashboard Manager</b> folder and double-click <b>Launch Sales Dashboard.command</b>. A text window called <b>Terminal</b> opens &mdash; <b>leave it open</b>. Your browser then shows the dashboard at <code>http://127.0.0.1:8501</code> (works only on your own computer). If the browser does not open, type that address into Chrome or Edge.</p>
+    <p>In the left sidebar choose <b>Load from &rarr; Sample data</b>. A yellow <b>SAMPLE DATA</b> banner confirms the figures are made up.</p>
+  </div></div>
+
+  <div class="mock"><div class="bar">Illustration &mdash; fictional sample data</div><div class="body">
+    <div class="banner">SAMPLE DATA &mdash; Synthetic dataset. No real IBM data is shown.</div>
+    <b>Employee Sales View</b>
+    <div class="sel"><span class="on">Jordan Miller &mdash; My View</span><span>Taylor Vance</span><span>Morgan Reed</span><span>Sam Casey</span><span>Riley Harper</span><span>Entire Team</span></div>
+    <div class="cards">
+      <div class="card"><small>Open pipeline</small><strong>$24,760,720</strong></div>
+      <div class="card"><small>Qualified pipeline</small><strong>$18,807,720</strong></div>
+      <div class="card"><small>Pipeline target</small><strong>$10,000,000</strong></div>
+      <div class="card"><small>Target attainment</small><strong>247.6%</strong></div>
+    </div>
+    <div class="note">Official quota attainment: Unavailable &mdash; verified sales credit not provided.</div>
+  </div></div>
+
+  <div class="step"><div class="n">2</div><div>
+    <h2>Select an employee</h2>
+    <p>Under <b>Employee Sales View</b> click a name. The first name (ending <i>&mdash; My View</i>) is you; the others are your direct reports. The page updates at once.</p>
+    <p>Choosing a name is only a <b>filter</b>: it shows the stored opportunities that list that person on the opportunity team. It does not sign in as them or change anything in Sales Cloud.</p>
+  </div></div>
+
+  <div class="step"><div class="n">3</div><div>
+    <h2>Use the Entire Team view</h2>
+    <p>Click <b>Entire Team</b>. Each opportunity is counted <b>once</b>, even when several people are on it, so the team figure is <b>lower than the sum of the individuals</b>. The <b>Team comparison</b> section shows the overlap (sample: individuals add to $84,996,000; team $58,031,600).</p>
+  </div></div>
+
+  <div class="step"><div class="n">4</div><div>
+    <h2>Review pipeline and quarterly results</h2>
+    <ul>
+      <li><b>Financial overview</b> &mdash; <b>open pipeline</b> (deals still being worked), <b>qualified pipeline</b> (the more advanced part of it), and <b>target attainment</b> (open pipeline &divide; the pipeline target you entered; above 100% means more pipeline than target).</li>
+      <li><b>Quarterly performance</b> &mdash; a chart and table for Q1&ndash;Q4 and the full year, by calendar quarter of each deal&rsquo;s <b>close date</b>.</li>
+      <li>Target attainment is an internal planning indicator, <b>not</b> official quota attainment.</li>
+    </ul>
+    <div class="mock" style="margin-top:3px"><div class="bar">Illustration &mdash; Quarterly performance, fictional</div><div class="body">
+      <table><tr><th>Period</th><th>Opps</th><th>Open pipeline</th><th>Target</th><th>Attainment</th></tr>
+      <tr><td>Q1 2027</td><td>1</td><td>$2,054,000</td><td>$2,500,000</td><td>82.2%</td></tr>
+      <tr><td>Q2 2027</td><td>7</td><td>$13,869,720</td><td>$2,500,000</td><td>554.8%</td></tr>
+      <tr><td>FY2027</td><td>15</td><td>$24,760,720</td><td>$10,000,000</td><td>247.6%</td></tr></table>
+    </div></div>
+  </div></div>
+
+</div>
+<div>
+
+  <div class="step"><div class="n">5</div><div>
+    <h2>Generate a report</h2>
+    <ol style="margin:1px 0 2px 13px;padding:0">
+      <li>Scroll to <b>Report export</b> at the bottom of the page.</li>
+      <li>Choose <b>Selected employee report</b> or <b>Entire Team report</b>. For the team report, tick the confirmation that you are authorised to share the team data.</li>
+      <li>Press <b>Prepare report</b>, then <b>Download report (HTML)</b>.</li>
+    </ol>
+    <p>The file opens in any browser, offline. It is a <b>snapshot</b>: after any change, press <b>Prepare report</b> again. Sample-data reports start with <code>SAMPLE_</code>. The team report contains everyone&rsquo;s data &mdash; share it only with people authorised to see it.</p>
+  </div></div>
+
+  <div class="step"><div class="n">6</div><div>
+    <h2>What &ldquo;unavailable&rdquo; means</h2>
+    <table class="t">
+      <tr><td>N/A</td><td>Cannot be worked out (for example no target entered). <b>Not zero.</b></td></tr>
+      <tr><td>Not configured</td><td>A target has not been entered. <b>Not zero.</b></td></tr>
+      <tr><td>Unavailable</td><td>The information was not provided or not verified (for example official quota credit). <b>Not zero.</b></td></tr>
+      <tr><td>Known partial total</td><td>A real number built from only part of the data; the full figure may differ.</td></tr>
+      <tr><td>$0 / Verified zero</td><td>Data was complete and the answer really is zero.</td></tr>
+    </table>
+    <p>&ldquo;Partial collection&rdquo; on the sample data is deliberate, to show these warnings. &ldquo;Waiting for browser extension data&rdquo; is expected today &mdash; choose <b>Sample data</b>.</p>
+  </div></div>
+
+  <div class="step"><div class="n">7</div><div>
+    <h2>Close the application</h2>
+    <p>Click the <b>Terminal</b> window and press <span class="kbd">Control</span> + <span class="kbd">C</span>. When the window shows a new prompt you can close it. <b>Closing the browser tab does not stop the dashboard.</b></p>
+    <p>If you are unsure whether it is still running, ask your support contact to run <code>./launch.sh --status</code>.</p>
+  </div></div>
+
+  <div class="step"><div class="n">8</div><div>
+    <h2>Request support</h2>
+    <div class="support">
+      <p><b>Support contact:</b> <span class="blank"></span></p>
+      <p><b>Phone / chat:</b> <span class="blank"></span></p>
+      <p style="font-size:7.4pt;color:#525252">(to be completed at the setup session)</p>
+      <p>Tell them: what you clicked, the exact words on the screen, and the time. If a Terminal window shows a message, copy that text. <b>Do not send real opportunity data, client names or the Entire Team report through email or chat unless that channel is approved for it.</b></p>
+    </div>
+  </div></div>
+
+</div>
+</div>
+
+<footer>Sales Dashboard Manager 1.0.0-rc.2 &middot; offline release candidate &middot; not production validated &middot; runs only on your own computer &middot; more detail: USER_GUIDE.md and TROUBLESHOOTING.md in the docs/handover folder.</footer>
+</body>
+</html>

@@ -1,14 +1,24 @@
-# Sales Dashboard Manager — Release Notes: 1.0.0-rc1 (offline release candidate)
+# Sales Dashboard Manager — Release Notes: 1.0.0-rc.2 (offline release candidate)
 
-<!-- release-version: 1.0.0-rc1 -->
+<!-- release-version: 1.0.0-rc.2 -->
 <!-- release-test-count: 1044 -->
 
-**Milestone:** M8.6 — final offline release candidate and handover preparation.
+**Milestone:** M8.6 — final offline release candidate and handover preparation; **1.0.0-rc.2** is the corrected candidate prepared for the assisted handover.
 **Status in one sentence:** an **offline-verified release candidate**; it has **not** been production validated, and **production collection from IBM Sales Cloud remains disabled** pending authorised live selector calibration, a limited pilot, production financial validation and the manager's acceptance.
 
 > **Do not describe this release as production-ready, production-validated or live-tested.** Everything verified so far ran on one macOS machine, with fictional/synthetic data and fixtures. Nothing was run against IBM Consulting Cadence or any real opportunity data.
 
 ---
+
+## 0. Why 1.0.0-rc.2 exists (correction of 1.0.0-rc.1)
+
+The earlier candidate **1.0.0-rc.1** (Git tag `v1.0.0-rc.1`, commit `5b73ee3`) **does not contain the complete implementation**: that commit has no `VERSION`, `install.sh`, `launch.sh`, `Launch Sales Dashboard.command`, `dashboard/onboarding.py` or lock files, and its application sources predate M8. The M8 files were committed afterwards (`4a7507b`). The tag was **not moved or rewritten**; do not use it for distribution.
+
+| | 1.0.0-rc.1 | 1.0.0-rc.2 |
+|---|---|---|
+| Version string | tag `v1.0.0-rc.1`; local build named `1.0.0-rc1` | `1.0.0-rc.2` in `VERSION`, release notes, `RELEASE_MANIFEST.json`, package and archive names |
+| Source | tag commit `5b73ee3` (incomplete) | commit `4a7507b` plus the release-candidate changes listed in [TEST_EVIDENCE.md](TEST_EVIDENCE.md) section 12 |
+| Added in rc.2 | – | Associate Partner quick-start ([ASSOCIATE_PARTNER_QUICK_START.html](ASSOCIATE_PARTNER_QUICK_START.html) / [.pdf](ASSOCIATE_PARTNER_QUICK_START.pdf)), [DEVELOPER_ONBOARDING_CHECKLIST.md](DEVELOPER_ONBOARDING_CHECKLIST.md); builder now requires them and files documents under the `documentation` category. **No application, calculation, receiver or extension code changed.** |
 
 ## 1. What is in the package
 
@@ -24,7 +34,8 @@
 | Manager onboarding / backup tools | `scripts/onboarding.py` | Validate, backup, restore, create team file |
 | Installation verification | `scripts/verify_install.py` (32 checks), `scripts/smoke_test.py` (6 steps), `scripts/build_release.py verify` | |
 | Regression tests and acceptance runners | `tests/` (pytest), `scripts/verify_*.py`, `scripts/benchmark_m7_3.py` | `verify_m7_5_acceptance.py` is the consolidated runner |
-| User documentation | `docs/handover/QUICK_START.md`, `USER_GUIDE.md`, `INSTALLATION_GUIDE.md`, `CONFIGURATION_GUIDE.md`, `TROUBLESHOOTING.md` | |
+| User documentation | `docs/handover/ASSOCIATE_PARTNER_QUICK_START.pdf` (one page; `.html` is its print source), `QUICK_START.md`, `USER_GUIDE.md`, `INSTALLATION_GUIDE.md`, `CONFIGURATION_GUIDE.md`, `TROUBLESHOOTING.md` | |
+| Setup-session checklist | `docs/handover/DEVELOPER_ONBOARDING_CHECKLIST.md` | Developer-assisted first-time setup; live collection stays gated |
 | Developer documentation | `docs/handover/DEVELOPER_GUIDE.md`, `ARCHITECTURE.md`, `SECURITY_AND_PRIVACY.md`, `README.md`, `MILESTONE_*_HANDOFF.md`, `PROJECT_PLAN.md` | |
 | Release documents | `docs/handover/RELEASE_NOTES.md` (this file), `DISTRIBUTION_MANIFEST.md`, `TEST_EVIDENCE.md`, `KNOWN_LIMITATIONS.md`, `ACCEPTANCE_CHECKLIST.md`, `MANAGER_HANDOVER.md` | |
 | Distribution manifest | `RELEASE_MANIFEST.json`, `SHA256SUMS` (generated at build time) | Path, size, SHA-256, category, mode of every file |
@@ -46,7 +57,7 @@ No financial calculation, opportunity-association rule, receiver safeguard, auth
 
 ## 3. Exact commands
 
-Replace `<package>` with `sales-dashboard-manager-1.0.0-rc1`. Commands use the macOS Terminal and an ordinary (non-`sudo`) user. Run them from the package folder unless stated.
+Replace `<package>` with `sales-dashboard-manager-1.0.0-rc.2`. Commands use the macOS Terminal and an ordinary (non-`sudo`) user. Run them from the package folder unless stated.
 
 ### 3.1 Receive and check the package (receiving workstation)
 

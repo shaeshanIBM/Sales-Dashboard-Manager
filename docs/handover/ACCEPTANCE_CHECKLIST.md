@@ -56,7 +56,7 @@
 | B6 | Team and target validation, backup and restore | `tests/test_onboarding.py`, `scripts/onboarding.py --validate` | ✅ |
 | B7 | Consolidated offline acceptance run | `scripts/verify_m7_5_acceptance.py` → 52 passed, 0 failed, 1 skipped, 0 warnings | ✅ (with the skip listed in section 4) |
 | B8 | Full automated suite | 1044 passed, 0 failed, 0 skipped in the development checkout (2026-12-23); 1033 passed + 11 skipped (need `.git`) in an unpacked package | ✅ |
-| B9 | Release candidate `1.0.0-rc1`: archive and `SHA256SUMS` verify, offline install from the wheelhouse, `verify . --installed` 22/22, launcher start/stop | [TEST_EVIDENCE.md](TEST_EVIDENCE.md) section 11 | ✅ (offline, one machine) |
+| B9 | Release candidate `1.0.0-rc.2`: archive and `SHA256SUMS` verify, offline install from the wheelhouse, `verify . --installed` 22/22, launcher start/stop | [TEST_EVIDENCE.md](TEST_EVIDENCE.md) section 12 (rc.1 evidence: section 11) | ✅ (offline, one machine) |
 
 ### 2.3 Documentation
 
@@ -106,7 +106,7 @@ Use only **Sample data**. Tick when the screen matches.
 | 9 | Return to Sample data → **Report export** → Entire Team → tick confirmation → Prepare → Download | `SAMPLE_sales_report_team_2027.html` opens offline | ☐ |
 | 10 | Stop with Ctrl+C; `./launch.sh --status` | "Dashboard is STOPPED." | ☐ |
 
-## 5.1 Release-candidate acceptance (1.0.0-rc1, about 20 minutes, offline)
+## 5.1 Release-candidate acceptance (1.0.0-rc.2, about 20 minutes, offline)
 
 Run in the unpacked package folder with the dashboard stopped. Commands are in [RELEASE_NOTES.md](RELEASE_NOTES.md) section 3. Tick only what you observed.
 

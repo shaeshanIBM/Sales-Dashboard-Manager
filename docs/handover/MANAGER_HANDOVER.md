@@ -1,7 +1,7 @@
 # Sales Dashboard Manager — Manager Handover
 
 **For:** the manager who will own and operate the dashboard (and any engineer assisting them).
-**Date of this handover:** 2026-12-23 (Milestone 8.4; updated for release candidate `1.0.0-rc1`, Milestone 8.6).
+**Date of this handover:** 2026-12-23 (Milestone 8.4; updated for release candidate `1.0.0-rc.2`, Milestones 8.6–8.7).
 **Project folder:** `/Users/shaeshanibm/Documents/sales_dashboard_manager`
 **Nothing is committed to Git** for the M8 work; the working tree contains uncommitted changes (see section 9).
 
@@ -19,7 +19,7 @@ You receive a **working, offline-verified** local dashboard that shows opportuni
 | Installation, launcher, onboarding, backup/restore | ✅ Verified offline |
 | Local receiver and its security controls | ✅ Verified offline with synthetic payloads |
 | Browser extension logic | ✅ Verified against **fictional fixtures** only; installed-extension run UNAVAILABLE in the test environment. Real-extension pairing is blocked by open finding L9 (no `Origin` on GET) |
-| Offline release candidate `1.0.0-rc1` (package, lock files, wheelhouse, manifest, offline install) | ✅ Built and verified offline on one machine (macOS arm64, Python 3.14). **Not production validated** |
+| Offline release candidate `1.0.0-rc.2` (package, lock files, wheelhouse, manifest, offline install) | ✅ Built and verified offline on one machine (macOS arm64, Python 3.14). **Not production validated** |
 | Production collection from IBM Sales Cloud | ⛔ **Disabled by design** (`extension/collector_execution.js`) |
 | Authorised live selector calibration | ⬜ Outstanding |
 | Limited pilot | ⬜ Outstanding |
@@ -42,7 +42,7 @@ Latest evidence (2026-12-23, M8.6): 1044 tests collected, 1044 passed in the dev
 | [TEST_EVIDENCE.md](TEST_EVIDENCE.md) | See exactly what was run and what it does not prove. |
 | [ACCEPTANCE_CHECKLIST.md](ACCEPTANCE_CHECKLIST.md) | Accept or reject, step by step. |
 | [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) | Know what not to rely on. |
-| [RELEASE_NOTES.md](RELEASE_NOTES.md) | Exact receive/install/start/stop/verify commands for 1.0.0-rc1; approvals and prerequisites. |
+| [RELEASE_NOTES.md](RELEASE_NOTES.md) | Exact receive/install/start/stop/verify commands for 1.0.0-rc.2; approvals and prerequisites. |
 | [DISTRIBUTION_MANIFEST.md](DISTRIBUTION_MANIFEST.md) | See what the package contains, what is excluded and how to verify it. |
 | [DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.md) | Build, test, change and release the code (engineers). |
 
@@ -181,7 +181,7 @@ Run from the project folder, **one at a time, with the dashboard stopped**.
 | Full test suite (~4 min) | `.venv/bin/python -m pytest -q -p no:cacheprovider` | 1044 passed (checkout); 1033 passed + 11 skipped (package) |
 | Package integrity and consistency | `.venv/bin/python scripts/build_release.py verify . --installed --count-tests` | 22/22 |
 | Build the release candidate (from a git checkout) | `python3 scripts/build_release.py build --with-wheelhouse` | Archive and manifest written to `dist/` |
-| Verify an archive | `python3 scripts/build_release.py verify dist/sales-dashboard-manager-1.0.0-rc1.tar.gz` | OK |
+| Verify an archive | `python3 scripts/build_release.py verify dist/sales-dashboard-manager-1.0.0-rc.2.tar.gz` | OK |
 | M5.5 offline acceptance | `.venv/bin/python scripts/verify_m5_5_acceptance.py` | Passed |
 | M6.4 acceptance | `.venv/bin/python scripts/verify_m6_4_acceptance.py` | Direct checks passed; installed extension UNAVAILABLE |
 | **Consolidated offline acceptance (~4.5 min)** | `.venv/bin/python scripts/verify_m7_5_acceptance.py` | 52 passed / 0 failed / 1 skipped / 0 warnings |
