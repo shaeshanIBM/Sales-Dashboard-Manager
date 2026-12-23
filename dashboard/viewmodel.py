@@ -46,7 +46,9 @@ from dashboard.metrics import (
     calculate_product_totals,
     calculate_scope_metrics,
     calculate_team_comparison,
+    calculate_team_metrics,
     get_opportunity_cad_amount,
+    resolve_aggregated_team_target,
     is_stage_qualified,
     normalize_stage,
     parse_close_date_quarter,
@@ -87,11 +89,26 @@ def describe_gap(gap: Optional[float]) -> str:
     return "At target"
 
 
-def target_source_label(source: str) -> str:
-    return {
-        "configured": "Directly configured",
-        "derived": "Derived from quota × coverage multiplier",
-    }.get(source, "Not configured")
+def target_source_label(source: str, meta: Optional[Dict[str, Any]] = None) -> str:
+    if source == "configured":
+        return "Directly configured"
+    if source == "derived":
+        return "Derived from quota × coverage multiplier"
+    if source == "aggregated":
+        if meta:
+            scope_desc = "all team members" if meta.get("include_manager") else "direct reports"
+            count = meta.get("configured_count", 0)
+            total = meta.get("applicable_count", 0)
+            return f"Sum of {scope_desc}' targets ({count} of {total} configured)"
+        return "Sum of applicable individual targets"
+    if source == "aggregated_incomplete":
+        if meta:
+            scope_desc = "all team members" if meta.get("include_manager") else "direct reports"
+            count = meta.get("configured_count", 0)
+            total = meta.get("applicable_count", 0)
+            return f"Sum of {scope_desc}' targets — incomplete ({count} of {total} configured)"
+        return "Sum of individual targets (incomplete subtotal)"
+    return "Not configured"
 
 
 def official_quota_text(m: EmployeeMetrics) -> str:
@@ -166,6 +183,19 @@ def scope_for_view(ds: DashboardDataset, view_id: str) -> List[Opportunity]:
 
 
 def target_for_view(ds: DashboardDataset, view_id: str) -> Optional[TargetConfig]:
+    if view_id == TEAM_ENTITY_ID:
+        raw_cfg = ds.target_configs.get(TEAM_ENTITY_ID)
+        if raw_cfg is not None and raw_cfg.calculation_mode == "aggregated":
+            agg_cfg, meta = resolve_aggregated_team_target(
+                employees=ds.employees,
+                target_configs=ds.target_configs,
+                include_manager=raw_cfg.include_manager,
+                plan_year=ds.plan_year,
+            )
+            agg_cfg.verified_credited_sales = raw_cfg.verified_credited_sales
+            return agg_cfg
+        return raw_cfg if raw_cfg is not None and raw_cfg.target_year == ds.plan_year else None
+
     cfg = ds.target_configs.get(view_id)
     return cfg if cfg is not None and cfg.target_year == ds.plan_year else None
 
@@ -321,6 +351,19 @@ def annual_metrics(
 ) -> EmployeeMetrics:
     """Plan-year performance of the selected view: membership scope + plan year only."""
     def compute(scope_opps: List[Opportunity]) -> EmployeeMetrics:
+        if view_id == TEAM_ENTITY_ID:
+            raw_cfg = ds.target_configs.get(TEAM_ENTITY_ID)
+            active_team_cfg = raw_cfg if (raw_cfg is not None and raw_cfg.target_year == ds.plan_year) else None
+            return calculate_team_metrics(
+                opportunities=scope_opps,
+                target_config=active_team_cfg,
+                employee_ids=ds.employee_ids,
+                display_name=view_display_name(ds, view_id),
+                plan_year=ds.plan_year,
+                basis=basis,
+                employees=ds.employees,
+                target_configs=ds.target_configs,
+            )
         return calculate_scope_metrics(
             entity_id=view_id,
             display_name=view_display_name(ds, view_id),
@@ -638,17 +681,36 @@ def build_kpis(
     ]
 
     # Target cards
+    meta = (m.data_quality or {}).get("team_target_meta")
+    is_incomplete = m.pipeline_target_source == "aggregated_incomplete"
+
     if m.annual_pipeline_target is None:
         primary.append(KPI("target", "Pipeline target", "Not configured", "not_configured",
                            f"{period} · set it under Target configuration", tone="neutral"))
         primary.append(KPI("attainment", "Pipeline target attainment", "N/A", "not_configured",
                            "Requires a configured pipeline target"))
         primary.append(KPI("gap", "Pipeline target gap", "N/A", "not_configured", "Requires a configured pipeline target"))
+    elif is_incomplete:
+        source_lbl = target_source_label(m.pipeline_target_source, meta)
+        missing_names = meta.get("missing_names", []) if meta else []
+        missing_text = f" (unconfigured: {', '.join(missing_names)})" if missing_names else ""
+        primary.append(KPI("target", "Pipeline target", fmt_cad(m.annual_pipeline_target), "partial",
+                           f"{period} · Known subtotal · {source_lbl}",
+                           f"Known subtotal of configured individual targets{missing_text}. Complete team target cannot be calculated until all applicable members have configured targets.",
+                           raw=m.annual_pipeline_target))
+        primary.append(KPI("attainment", "Pipeline target attainment", "N/A", "partial",
+                           "Incomplete target configuration — attainment withheld",
+                           "Team target attainment is withheld because one or more applicable team members have unconfigured targets. Attainment based on a partial target would be unqualified and misleading.",
+                           tone="neutral"))
+        primary.append(KPI("gap", "Pipeline target gap", "N/A", "partial",
+                           "Incomplete target configuration",
+                           "Target gap cannot be calculated while target configuration is incomplete."))
     else:
         att = m.pipeline_target_attainment
         gap = m.remaining_pipeline_target_gap
+        source_lbl = target_source_label(m.pipeline_target_source, meta)
         primary.append(KPI("target", "Pipeline target", fmt_cad(m.annual_pipeline_target), "complete",
-                           f"{period} · {target_source_label(m.pipeline_target_source)}", raw=m.annual_pipeline_target))
+                           f"{period} · {source_lbl}", raw=m.annual_pipeline_target))
         tone = "neutral" if att is None else ("good" if att >= 100 and not collection.totals_are_partial else "neutral")
         primary.append(KPI("attainment", "Pipeline target attainment", fmt_pct(att), "partial" if collection.totals_are_partial else "complete",
                            f"Open pipeline ÷ pipeline target · FY{year}" + (" · known partial pipeline" if collection.totals_are_partial else "") + " · not capped at 100%",

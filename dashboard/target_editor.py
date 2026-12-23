@@ -30,6 +30,8 @@ class TargetFormValues:
     quarterly_pipeline_targets: Dict[str, Optional[float]] = field(default_factory=lambda: {q: None for q in QUARTERS})
     coverage_multiplier: Optional[float] = None
     equal_quarter_allocation: bool = False
+    calculation_mode: str = "independent"  # "independent" | "aggregated"
+    include_manager: bool = False
 
 
 def values_from_config(cfg: Optional[TargetConfig]) -> TargetFormValues:
@@ -41,6 +43,8 @@ def values_from_config(cfg: Optional[TargetConfig]) -> TargetFormValues:
         quarterly_quotas={q: cfg.quarterly_quotas.get(q) for q in QUARTERS},
         quarterly_pipeline_targets={q: cfg.quarterly_pipeline_targets.get(q) for q in QUARTERS},
         coverage_multiplier=cfg.pipeline_coverage_multiplier,
+        calculation_mode=cfg.calculation_mode,
+        include_manager=cfg.include_manager,
     )
 
 
@@ -109,16 +113,35 @@ def build_target_config(
             quarterly_quotas=q_quota,
             quarterly_pipeline_targets=q_pipe,
             pipeline_coverage_multiplier=mult,
+            calculation_mode=v.calculation_mode,
+            include_manager=v.include_manager,
         )
     except ValueError as exc:  # defensive: model-level validation
         return None, [str(exc)], warnings
     return cfg, errors, warnings
 
 
+def describe_target_methodology(cfg: Optional[TargetConfig]) -> str:
+    """Plain-language description of target calculation methodology."""
+    if not cfg or cfg.calculation_mode != "aggregated":
+        return "Independent"
+    return "Sum of team targets (including manager)" if cfg.include_manager else "Sum of direct reports' targets"
+
+
 def describe_target(cfg: Optional[TargetConfig]) -> Dict[str, str]:
-    """Annual and per-quarter provenance: Directly configured / Derived / Unconfigured."""
-    label = {"configured": "Directly configured", "derived": "Derived from quota × multiplier", "unavailable": "Unconfigured"}
-    out = {"Annual": label[resolve_pipeline_target(cfg)[1]]}
+    """Annual and per-quarter provenance: Directly configured / Aggregated / Derived / Unconfigured."""
+    label = {
+        "configured": "Directly configured",
+        "aggregated": "Sum of applicable individual targets",
+        "aggregated_incomplete": "Sum of individual targets (incomplete subtotal)",
+        "derived": "Derived from quota × multiplier",
+        "unavailable": "Unconfigured",
+    }
+    resolved_annual_src = resolve_pipeline_target(cfg)[1]
+    out = {
+        "Annual": label.get(resolved_annual_src, "Unconfigured"),
+    }
     for q in QUARTERS:
-        out[q] = label[resolve_pipeline_target(cfg, quarter=q)[1]]
+        resolved_q_src = resolve_pipeline_target(cfg, quarter=q)[1]
+        out[q] = label.get(resolved_q_src, "Unconfigured")
     return out

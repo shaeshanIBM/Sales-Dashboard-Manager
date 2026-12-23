@@ -44,7 +44,7 @@ from dashboard.datasets import (
     load_dataset_cached,
     targets_for_year,
 )
-from dashboard.metrics import AmountBasis
+from dashboard.metrics import AmountBasis, resolve_aggregated_team_target
 from dashboard.report import SCOPE_EMPLOYEE, SCOPE_TEAM, TEAM_EXPORT_WARNING, build_report_html, report_file_name
 from dashboard.target_editor import TargetFormValues, build_target_config, describe_target, values_from_config
 from dashboard import viewmodel as vm
@@ -79,7 +79,7 @@ st.markdown(
 .kpi{{background:#fff;border:1px solid #e0e0e0;border-top:3px solid {IBM_BLUE};padding:12px 14px;margin-bottom:12px;min-height:116px;box-shadow:0 1px 2px rgba(0,0,0,0.04)}}
 .kpi.secondary{{border-top-color:{GREY};min-height:100px}}
 .kpi-l{{font-size:12px;font-weight:600;color:#525252;letter-spacing:0.3px;text-transform:uppercase}}
-.kpi-v{{font-size:24px;font-weight:600;line-height:1.3;color:#161616;word-break:break-word;margin:4px 0 2px 0}}
+.kpi-v{{font-size:clamp(17px, 1.3vw, 22px);font-weight:600;line-height:1.3;color:#161616;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:4px 0 2px 0}}
 .kpi-n{{font-size:11px;color:#525252;line-height:1.3}}
 .kpi.unavailable .kpi-v,.kpi.not_configured .kpi-v{{color:#6f6f6f;font-size:18px}}
 .kpi.partial{{border-top-color:#f1c21b}}
@@ -95,7 +95,7 @@ st.markdown(
 .hdr-meta{{color:#525252;font-size:13px;line-height:1.6;margin-bottom:6px}}
 .scope-callout{{background:#f4f4f4;border-left:3px solid #8d8d8d;padding:8px 12px;font-size:12px;color:#525252;margin-bottom:12px}}
 @media (max-width: 1200px) {{
-    .kpi-v {{ font-size: 20px; }}
+    .kpi-v {{ font-size: 17px; }}
     .kpi {{ min-height: 124px; padding: 10px 12px; }}
 }}
 </style>""",
@@ -448,7 +448,7 @@ with st.expander("Target configuration", expanded=False):
         st.success(flash)
     st.caption("Targets are stored locally in " + ("the sample-mode file (data/sample_targets.json)" if ds.is_sample
                                                     else "config/targets.json (excluded from Git)") +
-               ". The Entire Team target is independent; it is never the sum of individual targets.")
+               ". Entire Team supports independent targets or aggregated sums of individual targets.")
     ids = [o.view_id for o in view_opts]
     if st.session_state.get("tgt_entity") not in ids:
         st.session_state["tgt_entity"] = selected_view
@@ -460,21 +460,80 @@ with st.expander("Target configuration", expanded=False):
     prov = describe_target(cfg)
     st.caption("Current status — " + " · ".join(f"{k}: {v}" for k, v in prov.items()))
     pre = f"tgt_{ds.source}_{entity}_{t_year}"
+
+    is_team_entity = (entity == TEAM_ENTITY_ID)
+    team_mode_choice = "independent"
+    include_mgr_choice = False
+
+    if is_team_entity:
+        current_mode_idx = 1 if vals.calculation_mode == "aggregated" else 0
+        team_mode_label = st.radio(
+            "Team target calculation methodology",
+            ["Independently configured team target", "Sum of applicable individual targets"],
+            index=current_mode_idx,
+            key=f"{pre}_team_mode_radio",
+        )
+        team_mode_choice = "aggregated" if team_mode_label.startswith("Sum") else "independent"
+
+        if team_mode_choice == "aggregated":
+            include_mgr_choice = st.checkbox(
+                "Include manager's individual target in aggregate sum",
+                value=vals.include_manager,
+                key=f"{pre}_inc_mgr_check",
+            )
+            agg_cfg, agg_meta = resolve_aggregated_team_target(
+                ds.employees, year_cfgs, include_manager=include_mgr_choice, plan_year=t_year
+            )
+            scope_desc = "all team members" if include_mgr_choice else "direct reports"
+            st.markdown(
+                f"**Aggregate pipeline target:** {vm.fmt_cad(agg_meta['known_subtotal'])} "
+                f"({agg_meta['configured_count']} of {agg_meta['applicable_count']} {scope_desc} configured)"
+            )
+            if not agg_meta["is_complete"]:
+                missing_str = ", ".join(agg_meta["missing_names"])
+                st.warning(
+                    f"Incomplete target configuration: {agg_meta['missing_count']} {scope_desc} unconfigured ({missing_str}). "
+                    "The known subtotal will be displayed with an incomplete warning, and team attainment percentage will be withheld."
+                )
+            else:
+                st.success(f"All {agg_meta['applicable_count']} {scope_desc} have configured targets.")
+
     with st.form(f"target_form_{pre}"):
-        c1, c2, c3 = st.columns(3)
-        n = lambda col, label, v, key: col.number_input(label, min_value=0.0, value=v, step=100000.0, format="%.2f", key=f"{pre}_{key}")
-        quota = n(c1, "Annual sales quota (CAD)", vals.annual_quota, "quota")
-        pipe = n(c2, "Annual pipeline target (CAD)", vals.annual_pipeline_target, "pipe")
-        mult = c3.number_input("Pipeline coverage multiplier (x, optional)", min_value=0.0, value=vals.coverage_multiplier, step=0.5,
-                               format="%.2f", key=f"{pre}_mult")
-        qq = st.columns(4)
-        qp = st.columns(4)
-        q_quota = {q: n(qq[i], f"{q} sales quota", vals.quarterly_quotas.get(q), f"qq_{q}") for i, q in enumerate(vm.QUARTERS)}
-        q_pipe = {q: n(qp[i], f"{q} pipeline target", vals.quarterly_pipeline_targets.get(q), f"qp_{q}") for i, q in enumerate(vm.QUARTERS)}
-        equal = st.checkbox("Allocate annual targets equally across quarters (overwrites the quarterly fields on save)", key=f"{pre}_equal")
-        saved = st.form_submit_button("Save targets")
+        if not is_team_entity or team_mode_choice == "independent":
+            c1, c2, c3 = st.columns(3)
+            n = lambda col, label, v, key: col.number_input(label, min_value=0.0, value=v, step=100000.0, format="%.2f", key=f"{pre}_{key}")
+            quota = n(c1, "Annual sales quota (CAD)", vals.annual_quota, "quota")
+            pipe = n(c2, "Annual pipeline target (CAD)", vals.annual_pipeline_target, "pipe")
+            mult = c3.number_input("Pipeline coverage multiplier (x, optional)", min_value=0.0, value=vals.coverage_multiplier, step=0.5,
+                                   format="%.2f", key=f"{pre}_mult")
+            qq = st.columns(4)
+            qp = st.columns(4)
+            q_quota = {q: n(qq[i], f"{q} sales quota", vals.quarterly_quotas.get(q), f"qq_{q}") for i, q in enumerate(vm.QUARTERS)}
+            q_pipe = {q: n(qp[i], f"{q} pipeline target", vals.quarterly_pipeline_targets.get(q), f"qp_{q}") for i, q in enumerate(vm.QUARTERS)}
+            equal = st.checkbox("Allocate annual targets equally across quarters (overwrites the quarterly fields on save)", key=f"{pre}_equal")
+            saved = st.form_submit_button("Save targets")
+        else:
+            st.info("In aggregated mode, annual and quarterly team targets are dynamically computed from individual member targets.")
+            saved = st.form_submit_button("Save aggregated team target settings")
+            quota = None
+            pipe = None
+            mult = 4.0
+            q_quota = {q: None for q in vm.QUARTERS}
+            q_pipe = {q: None for q in vm.QUARTERS}
+            equal = False
+
     if saved:
-        new_cfg, errs, warns = build_target_config(entity, t_year, TargetFormValues(quota, pipe, q_quota, q_pipe, mult, equal))
+        form_vals = TargetFormValues(
+            annual_quota=quota,
+            annual_pipeline_target=pipe,
+            quarterly_quotas=q_quota,
+            quarterly_pipeline_targets=q_pipe,
+            coverage_multiplier=mult,
+            equal_quarter_allocation=equal,
+            calculation_mode=team_mode_choice if is_team_entity else "independent",
+            include_manager=include_mgr_choice if is_team_entity else False,
+        )
+        new_cfg, errs, warns = build_target_config(entity, t_year, form_vals)
         for w in warns:
             st.warning(w)
         if errs:
@@ -485,7 +544,7 @@ with st.expander("Target configuration", expanded=False):
             save_target_config(ds.targets_path, year_cfgs, t_year)
             st.session_state["_flash_targets"] = f"Targets saved for {vm.view_label(ds, entity)} ({t_year})."
             for k in [k for k in st.session_state.keys() if k.startswith(pre + "_")]:
-                del st.session_state[k]  # re-read the saved values (e.g. equal-quarter allocation) on the next run
+                del st.session_state[k]
             st.rerun()
     st.caption("Blank = not configured. Zero and negative values are rejected. Official sales quota attainment also needs verified "
                "credited sales, which this form cannot supply.")

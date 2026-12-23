@@ -2,6 +2,7 @@
 __pycache__/
 data/
 .pytest_cache/
+dist/
 
 # Python
 .venv/
@@ -33,6 +34,18 @@ logs/
 # Internal employee configurations
 config/employees.json
 config/targets.json
+# Private configuration backups (contain real team names and targets) and other local config variants
+config/backups/
+config/*.bak
+config/*.local.json
+config/*.backup.json
+!config/*.example.json
+
+# Receiver secrets/pairings and launcher state (normally under data/, ignored above; repeated in case
+# SALES_DASHBOARD_DATA_DIR points elsewhere inside the project)
+.receiver_secret
+.receiver_pairings.json
+.dashboard.pid
 
 # Internal reference materials
 sales_dashboard_share_prompt*.md

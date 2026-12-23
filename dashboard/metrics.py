@@ -18,11 +18,13 @@ from dashboard.association import filter_by_employee, filter_entire_team
 from dashboard.models import (
     CadenceCollectionScope,
     Employee,
+    EmployeeRole,
     MembershipVerificationStatus,
     Opportunity,
     ProductLine,
     ScopeVerificationStatus,
     TargetConfig,
+    TeamTargetMode,
 )
 
 
@@ -487,23 +489,140 @@ def calculate_target_gap(
     return float(gap.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
+def resolve_aggregated_team_target(
+    employees: List[Employee],
+    target_configs: Dict[str, TargetConfig],
+    include_manager: bool = False,
+    plan_year: int = 2027,
+) -> Tuple[TargetConfig, Dict[str, Any]]:
+    """Aggregate individual employee targets into an Entire Team target.
+
+    Supports two aggregation scopes:
+      * include_manager=False: Direct reports only (standard sales aggregation).
+      * include_manager=True: Manager and direct reports combined.
+
+    Missing individual targets are NOT treated as zero. If any applicable employee is missing
+    a target, the known subtotal is calculated, is_complete is marked False, and attainment
+    must be withheld to avoid misleading unqualified figures.
+    """
+    if not include_manager:
+        applicable = [e for e in employees if e.role != EmployeeRole.MANAGER]
+    else:
+        applicable = list(employees)
+
+    configured_pipe_emps: List[Employee] = []
+    missing_pipe_emps: List[Employee] = []
+    sum_pipe = Decimal("0.0")
+
+    configured_quota_emps: List[Employee] = []
+    missing_quota_emps: List[Employee] = []
+    sum_quota = Decimal("0.0")
+
+    q_pipe_sums: Dict[str, Decimal] = {"Q1": Decimal("0.0"), "Q2": Decimal("0.0"), "Q3": Decimal("0.0"), "Q4": Decimal("0.0")}
+    q_pipe_conf: Dict[str, List[Employee]] = {"Q1": [], "Q2": [], "Q3": [], "Q4": []}
+    q_pipe_miss: Dict[str, List[Employee]] = {"Q1": [], "Q2": [], "Q3": [], "Q4": []}
+
+    q_quota_sums: Dict[str, Decimal] = {"Q1": Decimal("0.0"), "Q2": Decimal("0.0"), "Q3": Decimal("0.0"), "Q4": Decimal("0.0")}
+
+    for emp in applicable:
+        t_cfg = target_configs.get(emp.employee_id)
+        if t_cfg and t_cfg.target_year == plan_year:
+            # Annual pipeline target
+            pipe, _ = resolve_pipeline_target(t_cfg)
+            if pipe is not None:
+                sum_pipe += Decimal(str(pipe))
+                configured_pipe_emps.append(emp)
+            else:
+                missing_pipe_emps.append(emp)
+
+            # Annual quota
+            if t_cfg.annual_quota is not None:
+                sum_quota += Decimal(str(t_cfg.annual_quota))
+                configured_quota_emps.append(emp)
+            else:
+                missing_quota_emps.append(emp)
+
+            # Quarters
+            for q in ("Q1", "Q2", "Q3", "Q4"):
+                qp, _ = resolve_pipeline_target(t_cfg, quarter=q)
+                if qp is not None:
+                    q_pipe_sums[q] += Decimal(str(qp))
+                    q_pipe_conf[q].append(emp)
+                else:
+                    q_pipe_miss[q].append(emp)
+
+                qq = t_cfg.quarterly_quotas.get(q)
+                if qq is not None:
+                    q_quota_sums[q] += Decimal(str(qq))
+        else:
+            missing_pipe_emps.append(emp)
+            missing_quota_emps.append(emp)
+            for q in ("Q1", "Q2", "Q3", "Q4"):
+                q_pipe_miss[q].append(emp)
+
+    is_complete = len(applicable) > 0 and len(missing_pipe_emps) == 0
+    is_partial = len(configured_pipe_emps) > 0 and len(missing_pipe_emps) > 0
+
+    known_pipe = float(sum_pipe.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)) if configured_pipe_emps else None
+    known_quota = float(sum_quota.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)) if configured_quota_emps else None
+
+    q_targets = {
+        q: (float(q_pipe_sums[q].quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)) if q_pipe_conf[q] else None)
+        for q in ("Q1", "Q2", "Q3", "Q4")
+    }
+    q_quotas = {
+        q: (float(q_quota_sums[q].quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)) if q_quota_sums[q] > 0 else None)
+        for q in ("Q1", "Q2", "Q3", "Q4")
+    }
+
+    meta = {
+        "mode": "aggregated",
+        "include_manager": include_manager,
+        "applicable_count": len(applicable),
+        "configured_count": len(configured_pipe_emps),
+        "missing_count": len(missing_pipe_emps),
+        "missing_names": [e.display_name for e in missing_pipe_emps],
+        "is_complete": is_complete,
+        "is_partial": is_partial,
+        "known_subtotal": known_pipe,
+        "quarterly_complete": {q: (len(q_pipe_miss[q]) == 0 and len(q_pipe_conf[q]) > 0) for q in ("Q1", "Q2", "Q3", "Q4")},
+        "quarterly_missing_names": {q: [e.display_name for e in q_pipe_miss[q]] for q in ("Q1", "Q2", "Q3", "Q4")},
+    }
+
+    agg_cfg = TargetConfig(
+        entity_id="team_entire",
+        target_year=plan_year,
+        annual_quota=known_quota,
+        annual_pipeline_target=known_pipe,
+        quarterly_quotas=q_quotas,
+        quarterly_pipeline_targets=q_targets,
+        pipeline_coverage_multiplier=4.0,
+        calculation_mode="aggregated",
+        include_manager=include_manager,
+    )
+
+    return agg_cfg, meta
+
+
 def resolve_pipeline_target(
     target_config: Optional[TargetConfig],
     quarter: Optional[str] = None,
 ) -> Tuple[Optional[float], str]:
-    """Resolve pipeline target from direct configuration or derived via coverage multiplier.
+    """Resolve pipeline target from direct configuration, aggregation, or derived via coverage multiplier.
 
     Returns:
-        (target_amount, source_type) where source_type is 'configured', 'derived', or 'unavailable'.
+        (target_amount, source_type) where source_type is 'configured', 'aggregated', 'derived', or 'unavailable'.
     """
     if not target_config:
         return None, "unavailable"
+
+    is_agg = target_config.calculation_mode == "aggregated"
 
     if quarter:
         # Quarterly target lookup
         q_target = target_config.quarterly_pipeline_targets.get(quarter)
         if q_target is not None:
-            return q_target, "configured"
+            return q_target, "aggregated" if is_agg else "configured"
 
         q_quota = target_config.quarterly_quotas.get(quarter)
         if q_quota is not None and target_config.pipeline_coverage_multiplier:
@@ -514,7 +633,7 @@ def resolve_pipeline_target(
 
     # Annual target lookup
     if target_config.annual_pipeline_target is not None:
-        return target_config.annual_pipeline_target, "configured"
+        return target_config.annual_pipeline_target, "aggregated" if is_agg else "configured"
 
     if target_config.annual_quota is not None and target_config.pipeline_coverage_multiplier:
         derived = target_config.annual_quota * target_config.pipeline_coverage_multiplier
@@ -861,17 +980,31 @@ def calculate_team_metrics(
     owner_filter: Optional[str] = None,
     account_filter: Optional[str] = None,
     qualified_stages: Optional[Set[str]] = None,
+    employees: Optional[List[Employee]] = None,
+    target_configs: Optional[Dict[str, TargetConfig]] = None,
 ) -> EmployeeMetrics:
     """Calculate consolidated metrics for the Entire Team view.
 
     Uses deduplicated union of opportunities so each unique opportunity is counted once.
-    Does NOT sum individual employee pipelines.
+    Does NOT sum individual employee pipelines. Supports both independently configured
+    and aggregated individual target modes.
     """
-    return calculate_scope_metrics(
+    team_cfg = target_config
+    team_meta: Optional[Dict[str, Any]] = None
+
+    if team_cfg and team_cfg.calculation_mode == "aggregated" and employees and target_configs:
+        team_cfg, team_meta = resolve_aggregated_team_target(
+            employees=employees,
+            target_configs=target_configs,
+            include_manager=team_cfg.include_manager,
+            plan_year=plan_year,
+        )
+
+    m = calculate_scope_metrics(
         entity_id="team_entire",
         display_name=display_name,
         scope_opps=filter_entire_team(opportunities, employee_ids),
-        target_config=target_config,
+        target_config=team_cfg,
         plan_year=plan_year,
         quarter=quarter,
         basis=basis,
@@ -882,6 +1015,23 @@ def calculate_team_metrics(
         account_filter=account_filter,
         qualified_stages=qualified_stages,
     )
+
+    if team_meta is not None:
+        m.data_quality["team_target_meta"] = team_meta
+        if not team_meta.get("is_complete", False):
+            # Incomplete aggregated target: withhold unqualified attainment and gap
+            m.pipeline_target_source = "aggregated_incomplete"
+            m.pipeline_target_attainment = None
+            m.remaining_pipeline_target_gap = None
+            for q in ("Q1", "Q2", "Q3", "Q4"):
+                if q in m.quarterly:
+                    q_complete = team_meta.get("quarterly_complete", {}).get(q, False)
+                    if not q_complete:
+                        m.quarterly[q].pipeline_target_source = "aggregated_incomplete"
+                        m.quarterly[q].pipeline_target_attainment = None
+                        m.quarterly[q].pipeline_target_gap = None
+
+    return m
 
 
 def calculate_team_comparison(
@@ -936,6 +1086,8 @@ def calculate_team_comparison(
         owner_filter=owner_filter,
         account_filter=account_filter,
         qualified_stages=qualified_stages,
+        employees=employees,
+        target_configs=target_configs,
     )
 
     filters_applied = {

@@ -30,8 +30,10 @@ from dashboard.metrics import (
     is_stage_qualified,
     normalize_stage,
     parse_close_date_quarter,
+    resolve_aggregated_team_target,
     resolve_pipeline_target,
 )
+from dashboard.datasets import TEAM_ENTITY_ID
 from dashboard.models import Opportunity
 from dashboard.viewmodel import (
     NO_CLOSE_DATE,
@@ -120,11 +122,20 @@ def row_for(o: Opportunity, member_ids: List[str]) -> Dict[str, Any]:
 def _target_block(ds: DashboardDataset, view_id: str) -> Dict[str, Any]:
     cfg = target_for_view(ds, view_id)
     annual, source = resolve_pipeline_target(cfg)
+    meta = None
+    if view_id == TEAM_ENTITY_ID and cfg and cfg.calculation_mode == "aggregated":
+        _, meta = resolve_aggregated_team_target(
+            ds.employees, ds.target_configs, include_manager=cfg.include_manager, plan_year=ds.plan_year
+        )
+    source_label = target_source_label(source, meta) if annual is not None else "Not configured"
+    is_incomplete = source == "aggregated_incomplete" or (meta is not None and not meta.get("is_complete", True))
     return {
         "annualTarget": annual,
-        "annualTargetSource": target_source_label(source) if annual is not None else "Not configured",
+        "annualTargetSource": source_label,
         "annualQuota": cfg.annual_quota if cfg else None,
         "quarterly": {q: resolve_pipeline_target(cfg, quarter=q)[0] for q in QUARTERS},
+        "calculationMode": cfg.calculation_mode if cfg else "independent",
+        "isIncomplete": is_incomplete,
     }
 
 

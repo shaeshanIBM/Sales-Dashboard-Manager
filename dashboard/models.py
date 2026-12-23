@@ -374,6 +374,12 @@ class CollectionMetadata:
     cadence_scope: Optional[CadenceCollectionScope] = None
 
 
+class TeamTargetMode(str, Enum):
+    """Team target calculation methodology for Entire Team."""
+    INDEPENDENT = "independent"  # Independently configured team target
+    AGGREGATED = "aggregated"    # Sum of applicable individual targets
+
+
 @dataclass
 class TargetConfig:
     """Annual and quarterly targets and quotas for an employee or team."""
@@ -389,6 +395,8 @@ class TargetConfig:
     )
     pipeline_coverage_multiplier: Optional[float] = 4.0
     verified_credited_sales: Optional[float] = None
+    calculation_mode: str = "independent"  # "independent" | "aggregated"
+    include_manager: bool = False          # whether manager is included when calculation_mode == "aggregated"
 
     def __post_init__(self) -> None:
         if not self.entity_id or not isinstance(self.entity_id, str):

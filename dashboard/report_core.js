@@ -100,9 +100,10 @@
     var m = metrics(yr, basis);
     var t = tg ? tg.annualTarget : null;
     var quota = tg ? tg.annualQuota : null;
+    var incomplete = tg && tg.isIncomplete === true;
     m.target = (t === undefined) ? null : t;
-    m.attainment = attainment(m.open, m.target);
-    m.gap = gap(m.open, m.target);
+    m.attainment = incomplete ? null : attainment(m.open, m.target);
+    m.gap = incomplete ? null : gap(m.open, m.target);
     m.coverage = (quota === null || quota === undefined || quota <= 0) ? null : ratio2(cents(m.open), cents(quota), 1);
     m.closedWonProxy = (quota === null || quota === undefined || quota <= 0) ? null : ratio2(cents(m.won), cents(quota), 100);
     return m;
@@ -110,14 +111,15 @@
 
   function quarterly(rows, basis, planYear, tg) {
     var yr = yearRows(rows, planYear);
+    var incomplete = tg && tg.isIncomplete === true;
     return QUARTERS.map(function (q) {
       var qr = yr.filter(function (r) { return r.qn === q; });
       var m = metrics(qr, basis);
       var t = tg && tg.quarterly ? tg.quarterly[q] : null;
       m.quarter = q;
       m.target = (t === undefined) ? null : t;
-      m.attainment = attainment(m.open, m.target);
-      m.gap = gap(m.open, m.target);
+      m.attainment = incomplete ? null : attainment(m.open, m.target);
+      m.gap = incomplete ? null : gap(m.open, m.target);
       return m;
     });
   }

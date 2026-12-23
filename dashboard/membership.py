@@ -24,11 +24,11 @@ def normalize_name(name: Optional[str]) -> str:
     - Normalizes internal multiple consecutive whitespaces to a single space
 
     Examples:
-        'Serge Mélone'   -> 'serge melone'
-        'Serge Melone'   -> 'serge melone'
-        'SERGE MÉLONE'   -> 'serge melone'
-        'Serge   Mélone' -> 'serge melone'
-        'Christian Couture' -> 'christian couture'
+        'Renée Lévesque'   -> 'renee levesque'
+        'Renee Levesque'   -> 'renee levesque'
+        'RENÉE LÉVESQUE'   -> 'renee levesque'
+        'Renée   Lévesque' -> 'renee levesque'
+        'Jordan Taylor' -> 'jordan taylor'
     """
     if name is None:
         return ""
@@ -121,7 +121,7 @@ class EmployeeMatcher:
 
         Returns:
             The matched Employee if an exact normalized match is found, otherwise None.
-            Substrings or single-word partial matches (like 'Christian' for 'Christian Couture')
+            Substrings or single-word partial matches (like 'Jordan' for 'Jordan Taylor')
             are deliberately rejected.
         """
         norm = normalize_name(raw_name)

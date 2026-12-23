@@ -57,6 +57,22 @@ def production_targets_file() -> Path:
     return config_dir() / "targets.json"
 
 
+def config_backup_dir() -> Path:
+    return config_dir() / "backups"
+
+
+def example_employees_file() -> Path:
+    return config_dir() / "employees.example.json"
+
+
+def example_targets_file() -> Path:
+    return config_dir() / "targets.example.json"
+
+
+def launcher_pid_file() -> Path:
+    return data_dir() / ".dashboard.pid"
+
+
 # ---- sample (isolated) ----
 def sample_classification_file() -> Path:
     return data_dir() / "sample_security_products.json"

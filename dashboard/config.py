@@ -212,6 +212,8 @@ def load_target_config(
             quarterly_quotas=tt.get("quarterly_quotas", {"Q1": None, "Q2": None, "Q3": None, "Q4": None}),
             quarterly_pipeline_targets=tt.get("quarterly_pipeline_targets", {"Q1": None, "Q2": None, "Q3": None, "Q4": None}),
             pipeline_coverage_multiplier=tt.get("pipeline_coverage_multiplier", 4.0),
+            calculation_mode=str(tt.get("calculation_mode", "independent")),
+            include_manager=bool(tt.get("include_manager", False)),
         )
         configs[team_cfg.entity_id] = team_cfg
 
@@ -227,6 +229,8 @@ def load_target_config(
                 quarterly_quotas=et.get("quarterly_quotas", {"Q1": None, "Q2": None, "Q3": None, "Q4": None}),
                 quarterly_pipeline_targets=et.get("quarterly_pipeline_targets", {"Q1": None, "Q2": None, "Q3": None, "Q4": None}),
                 pipeline_coverage_multiplier=et.get("pipeline_coverage_multiplier", 4.0),
+                calculation_mode=str(et.get("calculation_mode", "independent")),
+                include_manager=bool(et.get("include_manager", False)),
             )
             configs[eid] = emp_cfg
 
@@ -250,6 +254,8 @@ def target_config_to_dict(cfg: TargetConfig) -> Dict[str, Any]:
         "quarterly_quotas": dict(cfg.quarterly_quotas),
         "quarterly_pipeline_targets": dict(cfg.quarterly_pipeline_targets),
         "pipeline_coverage_multiplier": cfg.pipeline_coverage_multiplier,
+        "calculation_mode": cfg.calculation_mode,
+        "include_manager": cfg.include_manager,
     }
 
 

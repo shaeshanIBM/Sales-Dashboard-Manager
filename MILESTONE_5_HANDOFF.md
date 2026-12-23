@@ -12,11 +12,11 @@ Modified source/docs: `MILESTONE_5_HANDOFF.md`, `PROJECT_PLAN.md`, `README.md`, 
 
 Untracked M5.2R implementation/tests: `extension/employee_match.js`, `extension/opportunity_team_extract.js`, `tests/team_fixture_builder.py`, `tests/test_opportunity_membership.py`, `tests/test_opportunity_team_extraction.py`, `tests/test_scope_and_terminology.py`, `tests/test_team_fixtures.py`, `tests/test_team_matching_parity.py`, and `tests/fixtures/opportunity_teams/`.
 
-## Authoritative scope (M5.1R correction by Dhruva Suthar)
+## Authoritative scope (M5.1R correction by the product owner (sales manager))
 
 The earlier plan (All Opportunities -> Account Name -> Account Team) is **superseded. Do not implement the Account Team scraper.**
 
-IBM Sales Cloud -> IBM Consulting Cadence (from the ISC main page) -> quarters NQ, NQ+1, NQ+2, NQ+3 -> IBM Cons Market = CAN BU -> Offering Market = Cybersecurity -> apply filters -> open each opportunity via its Opportunity hyperlink -> Opportunity Team -> check whether Dhruva or any of her four direct reports is a member -> keep verified matches, collect product details -> send to the local dashboard.
+IBM Sales Cloud -> IBM Consulting Cadence (from the ISC main page) -> quarters NQ, NQ+1, NQ+2, NQ+3 -> IBM Cons Market = CAN BU -> Offering Market = Cybersecurity -> apply filters -> open each opportunity via its Opportunity hyperlink -> Opportunity Team -> check whether the manager or any of the four direct reports is a member -> keep verified matches, collect product details -> send to the local dashboard.
 
 Membership comes **only** from each opportunity's own Opportunity Team. It is never inferred from Account Team, Opportunity Owner alone, account ownership or sibling opportunities.
 
