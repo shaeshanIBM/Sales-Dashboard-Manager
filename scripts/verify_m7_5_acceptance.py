@@ -99,8 +99,28 @@ def git(*args: str) -> str:
     return proc.stdout if proc and proc.returncode == 0 else ""
 
 
+HAS_GIT = (ROOT / ".git").exists()
+# Without Git (a release package or other copy) these local/private locations are never part of what is distributed.
+_LOCAL_ONLY_DIRS = {".venv", "venv", "data", "__pycache__", ".pytest_cache", "node_modules", "wheelhouse"}
+_LOCAL_ONLY_FILES = {"config/employees.json", "config/targets.json"}
+
+
 def candidate_files() -> List[Path]:
-    """Tracked files plus untracked files that are not ignored (everything that could be committed)."""
+    """Tracked files plus untracked files that are not ignored (everything that could be committed).
+
+    Outside a Git checkout (e.g. an installed release package) every file is a candidate except local-only
+    folders (virtual environment, data/, caches, wheelhouse) and the user's own config/employees.json / targets.json.
+    """
+    if not HAS_GIT:
+        files = []
+        for p in sorted(ROOT.rglob("*")):
+            rel = p.relative_to(ROOT)
+            if not p.is_file() or any(part in _LOCAL_ONLY_DIRS for part in rel.parts):
+                continue
+            if rel.as_posix() in _LOCAL_ONLY_FILES or rel.as_posix().startswith("config/backups/") or p.suffix == ".pyc":
+                continue
+            files.append(p)
+        return files
     out = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
     files = []
     for rel in out.split("\0"):
@@ -192,6 +212,10 @@ def check_static() -> None:
     except (OSError, ValueError) as exc:
         record("STA-3", "static", "Extension manifest parses", FAIL, type(exc).__name__)
 
+    if not HAS_GIT:
+        record("STA-4", "static", "git diff --check (whitespace errors in the working tree)", SKIPPED,
+               "no .git directory (release package or copy); run it in the development checkout")
+        return
     proc, err = run(["git", "diff", "--check"], 60)
     record("STA-4", "static", "git diff --check (whitespace errors in the working tree)",
            PASS if proc and proc.returncode == 0 else FAIL, err or ("" if proc.returncode == 0 else " | ".join(tail(proc.stdout))))
@@ -331,7 +355,7 @@ def check_verifiers() -> None:
                "executed in Chrome against fictional fixtures and a loopback receiver")
     elif "M6.4 INSTALLED EXTENSION: UNAVAILABLE" in out:
         record("VER-4", "verifier", "M6.4 installed unpacked extension: pair, fixture collection, isolated receiver", SKIPPED,
-               "UNAVAILABLE in this environment (Chrome CDP cannot expose chrome.runtime in popup.html). "
+               "UNAVAILABLE in this environment (this Chrome build does not load the unpacked extension from --load-extension, so popup.html cannot be opened). "
                "Not a pass; popup/background behaviour is covered only by Node/fixture tests")
         record("VER-4b", "verifier", "M6.4 fixture fallback (M5.5 headless-Chrome acceptance)", PASS if fallback_ok else FAIL,
                "labelled fallback evidence, not installed-extension evidence")
@@ -761,12 +785,15 @@ def check_security() -> None:
     need = ["data/", "config/employees.json", "config/targets.json"]
     missing = [n for n in need if n not in ignore]
     protected = []
-    for rel in ("data/opportunities.json", "data/synthetic_received.json", "data/.receiver_secret", "config/employees.json", "config/targets.json"):
-        proc, _ = run(["git", "check-ignore", "-q", rel], 30)
-        if not proc or proc.returncode != 0:
-            protected.append(rel)
+    if HAS_GIT:
+        for rel in ("data/opportunities.json", "data/synthetic_received.json", "data/.receiver_secret", "config/employees.json", "config/targets.json"):
+            proc, _ = run(["git", "check-ignore", "-q", rel], 30)
+            if not proc or proc.returncode != 0:
+                protected.append(rel)
     record("SEC-7", "security", ".gitignore protects local production data, secrets and employee/target configuration",
-           FAIL if (missing or protected) else PASS, "", [f"missing entry: {m}" for m in missing] + [f"not ignored: {p}" for p in protected])
+           FAIL if (missing or protected) else PASS,
+           "" if HAS_GIT else ".gitignore entries checked; `git check-ignore` not run (no .git directory in this copy)",
+           [f"missing entry: {m}" for m in missing] + [f"not ignored: {p}" for p in protected])
 
     # SEC-8 no production snapshot present in the working tree (informational: would be local only)
     prod = ROOT / "data" / "opportunities.json"
@@ -796,18 +823,23 @@ def check_security() -> None:
            PASS if gate_ok else FAIL, "" if gate_ok else "gateProduction no longer returns ok:false unconditionally")
 
     # SEC-11 real employee names (local config) must not be hard-coded in committed files
-    names: List[str] = []
-    cfg = ROOT / "config" / "employees.json"
-    try:
-        d = json.loads(cfg.read_text(encoding="utf-8"))
-        for e in [d.get("manager") or {}] + list(d.get("direct_reports") or []):
-            for n in [e.get("display_name")] + list(e.get("aliases") or []):
-                if n and len(n) > 6:
-                    names.append(n)
-    except (OSError, ValueError):
-        pass
+    def configured_names(path: Path) -> List[str]:
+        found: List[str] = []
+        try:
+            d = json.loads(path.read_text(encoding="utf-8"))
+            for e in [d.get("manager") or {}] + list(d.get("direct_reports") or []):
+                for n in [e.get("display_name"), e.get("employee_id")] + list(e.get("aliases") or []):
+                    if n and len(n) > 6:
+                        found.append(n)
+        except (OSError, ValueError):
+            pass
+        return found
+
+    fictional = set(configured_names(ROOT / "config" / "employees.example.json"))
+    names = [n for n in configured_names(ROOT / "config" / "employees.json") if n not in fictional]
     if not names:
-        record("SEC-11", "security", "Local employee names are not present in committable files", SKIPPED, "no local config/employees.json to compare")
+        record("SEC-11", "security", "Local employee names are not present in committable files", SKIPPED,
+               "no local config/employees.json with non-fictional names to compare")
     else:
         hit: Dict[str, int] = {}
         for rel, p in rels.items():

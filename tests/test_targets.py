@@ -11,7 +11,13 @@ from dashboard.config import load_target_config, save_target_config
 from dashboard.datasets import TEAM_ENTITY_ID, load_sample_dataset, targets_for_year
 from dashboard.metrics import AmountBasis, resolve_pipeline_target
 from dashboard.models import TargetConfig
-from dashboard.target_editor import TargetFormValues, build_target_config, describe_target, values_from_config
+from dashboard.target_editor import (
+    TargetFormValues,
+    build_target_config,
+    describe_target,
+    describe_target_methodology,
+    values_from_config,
+)
 
 
 def form(**kw):
@@ -153,3 +159,90 @@ def test_other_years_are_unconfigured_not_zero():
     assert ds.target_configs == {}
     m = vm.annual_metrics(ds, "emp_01", AmountBasis.TOTAL)
     assert m.annual_pipeline_target is None and m.pipeline_target_attainment is None
+
+
+# --------------------------------------------------------------------------- M8.3 team target modes & transparency
+def test_team_target_independent_mode():
+    ds = load_sample_dataset()
+    # Baseline sample: team_entire is independent 40M target
+    team_m = vm.annual_metrics(ds, TEAM_ENTITY_ID, AmountBasis.TOTAL)
+    assert team_m.annual_pipeline_target == 40_000_000.0
+    assert team_m.pipeline_target_source == "configured"
+    assert round(team_m.pipeline_target_attainment, 1) == 145.1
+    assert team_m.open_pipeline == 58_031_600.0
+
+
+def test_team_target_aggregated_direct_reports_only_complete():
+    ds = load_sample_dataset()
+    # Configure all 4 direct reports: 8M each = 32M total. Manager has 10M.
+    ds.target_configs["emp_05"] = build_target_config("emp_05", 2027, form(annual_pipeline_target=8_000_000.0))[0]
+    ds.target_configs[TEAM_ENTITY_ID] = build_target_config(
+        TEAM_ENTITY_ID, 2027, form(calculation_mode="aggregated", include_manager=False)
+    )[0]
+
+    team_m = vm.annual_metrics(ds, TEAM_ENTITY_ID, AmountBasis.TOTAL)
+    assert team_m.annual_pipeline_target == 32_000_000.0  # 4 * 8M (direct reports only, excluding manager's 10M)
+    assert team_m.pipeline_target_source == "aggregated"
+    assert team_m.pipeline_target_attainment == round((58_031_600.0 / 32_000_000.0) * 100, 2)
+    assert team_m.remaining_pipeline_target_gap == round(32_000_000.0 - 58_031_600.0, 2)
+
+
+def test_team_target_aggregated_including_manager_complete():
+    ds = load_sample_dataset()
+    # All 4 direct reports: 8M each = 32M. Manager (emp_01): 10M. Total = 42M.
+    ds.target_configs["emp_05"] = build_target_config("emp_05", 2027, form(annual_pipeline_target=8_000_000.0))[0]
+    ds.target_configs[TEAM_ENTITY_ID] = build_target_config(
+        TEAM_ENTITY_ID, 2027, form(calculation_mode="aggregated", include_manager=True)
+    )[0]
+
+    team_m = vm.annual_metrics(ds, TEAM_ENTITY_ID, AmountBasis.TOTAL)
+    assert team_m.annual_pipeline_target == 42_000_000.0  # 10M manager + 32M direct reports
+    assert team_m.pipeline_target_source == "aggregated"
+    assert team_m.pipeline_target_attainment == round((58_031_600.0 / 42_000_000.0) * 100, 2)
+
+
+def test_team_target_aggregated_incomplete_known_subtotal_and_withheld_attainment():
+    ds = load_sample_dataset()
+    # In baseline sample, emp_05 (Riley Harper) is unconfigured (None).
+    # Direct reports: emp_02 (8M) + emp_03 (8M) + emp_04 (8M) = 24M subtotal (1 missing).
+    ds.target_configs[TEAM_ENTITY_ID] = build_target_config(
+        TEAM_ENTITY_ID, 2027, form(calculation_mode="aggregated", include_manager=False)
+    )[0]
+
+    team_m = vm.annual_metrics(ds, TEAM_ENTITY_ID, AmountBasis.TOTAL)
+    assert team_m.annual_pipeline_target == 24_000_000.0  # Known subtotal of 3 configured direct reports
+    assert team_m.pipeline_target_source == "aggregated_incomplete"
+    # Unqualified attainment and gap MUST be withheld (None), not calculated as 58M/24M which would falsely inflate attainment!
+    assert team_m.pipeline_target_attainment is None
+    assert team_m.remaining_pipeline_target_gap is None
+
+    # Check KPI cards output
+    kpis = vm.build_kpis(ds, TEAM_ENTITY_ID, team_m, ds.team_scope(), AmountBasis.TOTAL, vm.collection_status(ds))
+    target_kpi = next(k for k in kpis["primary"] if k.key == "target")
+    attain_kpi = next(k for k in kpis["primary"] if k.key == "attainment")
+    gap_kpi = next(k for k in kpis["primary"] if k.key == "gap")
+
+    assert target_kpi.status == "partial"
+    assert "Known subtotal" in target_kpi.note
+    assert attain_kpi.value == "N/A"
+    assert attain_kpi.status == "partial"
+    assert "withheld" in attain_kpi.note.lower()
+    assert gap_kpi.value == "N/A"
+    assert gap_kpi.status == "partial"
+
+
+def test_team_target_describe_and_source_labels():
+    indep = TargetConfig(entity_id="team_entire", target_year=2027, annual_pipeline_target=40_000_000.0, calculation_mode="independent")
+    agg_dr = TargetConfig(entity_id="team_entire", target_year=2027, calculation_mode="aggregated", include_manager=False)
+    agg_all = TargetConfig(entity_id="team_entire", target_year=2027, calculation_mode="aggregated", include_manager=True)
+
+    assert describe_target_methodology(indep) == "Independent"
+    assert describe_target_methodology(agg_dr) == "Sum of direct reports' targets"
+    assert describe_target_methodology(agg_all) == "Sum of team targets (including manager)"
+
+    # Label generation
+    lbl_agg = vm.target_source_label("aggregated", {"include_manager": False, "configured_count": 4, "applicable_count": 4})
+    assert "4 of 4 configured" in lbl_agg
+
+    lbl_inc = vm.target_source_label("aggregated_incomplete", {"include_manager": False, "configured_count": 3, "applicable_count": 4})
+    assert "incomplete" in lbl_inc.lower() and "3 of 4 configured" in lbl_inc

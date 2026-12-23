@@ -1,6 +1,31 @@
 # IBM Sales Cloud Manager Dashboard
 
-A local manager sales dashboard for **Dhruva Suthar** and the sales team (Christian Couture, Steve Drennan, Serge Mélone, Himanshu Sawhney).
+A local manager sales dashboard for a sales manager and four direct reports (names are configured locally in `config/employees.json`; examples in this repository are fictional).
+
+## Release candidate 1.0.0-rc1 (offline) — start here
+
+Version `1.0.0-rc1` (see `VERSION`) is an **offline release candidate**. It is **not production validated**: production collection stays gated (`gateProduction()` in `extension/collector_execution.js`) pending authorized live ISC selector calibration, a supervised pilot, production financial reconciliation and the manager's acceptance. Nothing is committed or pushed by the release tooling. One owner/security decision is open (L9): a real Chrome sends no `Origin` on extension GET requests, so the receiver rejects `/identity` and `/config` and real extension pairing does not complete. It is documented, not worked around.
+
+Exact commands (macOS arm64, Python 3.14, Node.js; the package is built with `python3 scripts/build_release.py build --with-wheelhouse`):
+
+```bash
+# 1. Receive and check the package
+shasum -a 256 -c sales-dashboard-manager-1.0.0-rc1.tar.gz.sha256
+tar -xzf sales-dashboard-manager-1.0.0-rc1.tar.gz && cd sales-dashboard-manager-1.0.0-rc1
+shasum -a 256 -c SHA256SUMS
+# 2. Install offline from the bundled wheelhouse (no network, no PyPI)
+./install.sh --python python3.14 --wheelhouse wheelhouse --dev --smoke-test
+# 3. Verify the installation
+.venv/bin/python scripts/verify_install.py --dev          # 32 passed
+.venv/bin/python scripts/smoke_test.py                    # 6 passed
+.venv/bin/python scripts/build_release.py verify . --installed --count-tests
+# 4. Start / stop
+./launch.sh                    # http://127.0.0.1:8501 (add --background --no-browser to detach)
+./launch.sh --status
+./launch.sh --stop
+```
+
+Read next: `docs/handover/RELEASE_NOTES.md`, `docs/handover/MANAGER_HANDOVER.md`, `docs/handover/ACCEPTANCE_CHECKLIST.md`, `docs/handover/KNOWN_LIMITATIONS.md`, `docs/handover/DISTRIBUTION_MANIFEST.md` and `docs/handover/DEVELOPER_GUIDE.md`. Release evidence (M8.6): **1044 pytest tests collected** (1044 passed in the development checkout; 1033 passed and 11 skipped in an unpacked package because those 11 need `.git`), `verify_m7_5_acceptance.py` **52 passed, 0 failed, 1 skipped (VER-4), 0 warnings**, `verify_install` 32/32, `smoke_test` 6/6, package verification 22/22. Details and the honest skip list: `docs/handover/TEST_EVIDENCE.md` section 11.
 
 ## Architecture Overview
 
@@ -28,7 +53,13 @@ sales_dashboard_manager/
 │   ├── paths.py                # Separate sample and production storage locations
 │   ├── report.py               # Scoped, deduplicated HTML report builder
 │   └── report_core.js          # JavaScript port of the calculation semantics used inside exported reports
+├── VERSION                     # Release version (1.0.0-rc1)
+├── requirements.lock.txt       # Exact verified runtime pins (offline/reproducible install)
+├── requirements-dev.lock.txt   # Exact verified test-tool pins
+├── install.sh / launch.sh      # Installer and launcher (see docs/handover/)
+├── docs/handover/              # User, developer, release and acceptance documentation
 ├── scripts/
+│   ├── build_release.py        # M8.6 release builder and package verifier
 │   ├── verify_metrics.py       # Milestone 3 calculation verification CLI
 │   ├── verify_dashboard.py     # Milestone 4 dashboard/report/JS consistency verification CLI
 │   ├── verify_m5_5_acceptance.py  # Milestone 5 offline extraction-to-dashboard acceptance (headless Chrome)
@@ -53,7 +84,7 @@ Inclusion in manager and employee views is determined by **verified membership o
 - Unicode NFKD decomposition + accent/diacritical mark stripping.
 - Case folding (`lower()`) and whitespace collapse/trimming.
 - Exact normalized full-name matching against display names and configured aliases.
-- Rejection of partial or first-name-only matches (e.g. `Christian` will not match `Christian Couture`).
+- Rejection of partial or first-name-only matches (e.g. `Jordan` will not match `Jordan Taylor`).
 - Configuration conflict detection for duplicate identifiers or overlapping aliases.
 
 ### 3. Deduplication & Conflict Detection (`dashboard/association.py`)
@@ -121,13 +152,16 @@ M6.1 verification on 2026-12-18: **510 pytest tests passed**. M6.2 verification 
 
 ## Installation prerequisites
 
-- macOS (developed and verified on macOS arm64) with **Python 3.14.5**. Create the environment and install dependencies:
+- macOS (developed and verified on macOS arm64) with **Python 3.14.5**. Recommended: use the installer, which creates `.venv`, installs dependencies and can verify the result (see the release-candidate section above and `docs/handover/INSTALLATION_GUIDE.md`):
 
 ```bash
 cd /Users/shaeshanibm/Documents/sales_dashboard_manager
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+./install.sh --dev --smoke-test            # online, latest compatible versions
+./install.sh --locked --dev --smoke-test   # online, exact verified versions
+# offline package: ./install.sh --python python3.14 --wheelhouse wheelhouse --dev --smoke-test
 ```
+
+  Manual equivalent: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt`. The bundled wheels are cp314 / macOS arm64 only.
 
 - **Node.js** (v26.5.0 used; needs built-in `WebSocket`/`fetch`) for the extension and JavaScript parity tests.
 - **Google Chrome** at `/Applications/Google Chrome.app` for the headless-render and M5.5/M6.4 browser checks. Without Node or Chrome those checks are skipped or mocked and are labelled as such, never reported as browser evidence.
@@ -160,7 +194,7 @@ Result on 2026-12-22 (macOS arm64, Python 3.14.5, Node v26.5.0, Chrome present):
 
 **These results prove offline behaviour on fictional fixtures only. They do not show that the extension works against the real IBM Sales Cloud and they do not verify the financial accuracy of production data.**
 
-History of the suite: Milestone 4 **237**; M5.4R **483**; M6.1 **510**; M6.6 **524**; M7.1 **760**; M7.2 **858**; M7.3 **912**; M7.4/M7.5 **929**. Node.js is required for the JS parity tests and Chrome/Chromium for the headless render tests (they skip, with a reason, if unavailable). Streamlit AppTest does not execute the exported report's JavaScript; that is covered by the node parity tests and headless render.
+History of the suite: Milestone 4 **237**; M5.4R **483**; M6.1 **510**; M6.6 **524**; M7.1 **760**; M7.2 **858**; M7.3 **912**; M7.4/M7.5 **929**; M8.1–M8.5 **986**; M8.6 **1044** (current; the 929-test figures in the section above are the dated M7.5 record). Node.js is required for the JS parity tests and Chrome/Chromium for the headless render tests (they skip, with a reason, if unavailable). Streamlit AppTest does not execute the exported report's JavaScript; that is covered by the node parity tests and headless render.
 
 ## Launching the dashboard
 

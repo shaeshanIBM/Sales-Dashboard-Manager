@@ -1,6 +1,6 @@
 # Sales Dashboard Manager – Project Plan
 
-Enhanced IBM Sales Cloud manager dashboard for Dhruva Suthar. Work is done in incremental milestones inside this workspace only.
+Enhanced IBM Sales Cloud manager dashboard for a sales manager and four direct reports. Work is done in incremental milestones inside this workspace only.
 
 ## Constraints (apply to every milestone)
 
@@ -121,13 +121,13 @@ Known limitations / not done in Milestone 4:
 
 ## Milestone 5 – Cadence collection with verified Opportunity Team membership (IN PROGRESS)
 
-**Scope correction (authoritative from M5.1R).** Dhruva Suthar clarified the production workflow. The earlier plan (All Opportunities -> Account Name -> Account Team) is **superseded and must not be implemented**:
+**Scope correction (authoritative from M5.1R).** The product owner (the sales manager) clarified the production workflow. The earlier plan (All Opportunities -> Account Name -> Account Team) is **superseded and must not be implemented**:
 
 1. Open IBM Sales Cloud and navigate to **IBM Consulting Cadence** from the ISC main page.
 2. Select the quarters **NQ, NQ+1, NQ+2, NQ+3** (a rolling future window; NQ is never hard-coded to a calendar quarter).
 3. Set **IBM Cons Market = CAN BU** and **Offering Market = Cybersecurity**; apply and read the opportunity table.
 4. Open each relevant opportunity through its Opportunity hyperlink -> **Opportunity Team**.
-5. Determine whether Dhruva or any of her four direct reports is a member of that opportunity's team.
+5. Determine whether the manager or any of the four direct reports is a member of that opportunity's team.
 6. Keep verified matching opportunities, collect product details, send the membership-aware dataset to the local dashboard.
 
 Membership is authoritative **only** from each opportunity's own Opportunity Team. It is never inferred from Account Team, Opportunity Owner alone, account ownership, or other opportunities of the same account.
@@ -290,20 +290,171 @@ M6.1 verification (2026-12-18): **510 passed** in the complete pytest suite; rec
 - One intermittent failure was observed in an earlier full run (`test_m64_utility_reports_browser_limitation_or_browser_execution`: the Node runner exited silently). It did not recur in 3 isolated runs or 2 full runs; `verify_m6_4_acceptance.py` now reports such a run as UNAVAILABLE instead of crashing. Details in `MILESTONE_7_HANDOFF.md`.
 - **This is offline acceptance on synthetic fixtures only.** It is not evidence of ISC compatibility or of production financial accuracy. Not committed. Milestone 8 has not been started.
 
-## Milestone 8 – Authorized live ISC acceptance (NOT STARTED; proposed scope, owner to confirm)
+## Milestone 8 – Installation, Deployment Preparation & Authorized Live Acceptance (M8.1–M8.6 COMPLETED OFFLINE; ONE OPEN BLOCKER; LIVE ACCEPTANCE OUTSTANDING)
 
-Deferred from Milestone 7 and still required before any production use: explicit authorization and a scheduled supervised session; approved live selector calibration (Cadence navigation and filters, Opportunity table, Opportunity Team, Products); a limited supervised pilot; reconciliation of collected opportunities, membership, amounts, currencies, stages and close dates against actual ISC records and sign-off of dashboard figures; a decision on how (or whether) verified credited sales are obtained; a separately approved replacement of the production collection gate (the least-privilege manifest and receiver controls stay); and the open owner decisions (real employee names in committed files, 24-hour staleness threshold, `product_id` requirement, probability scale). Until then production collection and submission remain gated.
+### M8.1 – Installation and Deployment Preparation (COMPLETED OFFLINE)
+
+- **Supported Environment**:
+  - Python: Python >= 3.10 (3.10, 3.11, 3.12, 3.13, 3.14 supported; developed and verified on Python 3.14.5).
+  - Operating System: macOS Darwin (Apple Silicon arm64 / Intel x86_64) verified as primary development and runtime platform. Non-macOS POSIX environments are documented as unverified for browser extension loading.
+  - Browser: Google Chrome or Microsoft Edge (Chromium-based, Manifest V3 unpacked extension support).
+  - Network: Strictly local loopback ports (127.0.0.1:8501 for dashboard, 127.0.0.1:8502 for authenticated receiver).
+- **Automated Installation Script (`install.sh`)**:
+  - Unprivileged execution check: explicitly refuses execution with root/`sudo` to adhere to enterprise device policies.
+  - Prerequisite detection: verifies Python 3.10+, `venv` module, platform architecture, port availability, and Chromium browser.
+  - Virtual environment creation / reuse: creates `.venv` or reuses an existing healthy virtual environment.
+  - Runtime vs Development dependency separation: installs `requirements.txt` by default; installs `requirements-dev.txt` (`pytest`) only when `--dev` is specified.
+  - Idempotent and non-destructive filesystem preparation: creates `data/`, `config/`, `.streamlit/` with restricted permissions; initializes `config/employees.json` from example template only if absent, strictly preserving existing local employee and target configurations without overwriting.
+  - Validation: executes `scripts/verify_install.py` to confirm module imports, directory permissions, Streamlit loopback configuration, and `.gitignore` coverage.
+  - Synthetic smoke test: executes `scripts/smoke_test.py` when `--smoke-test` is requested.
+  - Clear failure messages: provides actionable remediation steps for missing prerequisites or configuration issues.
+- **Environment & Installation Verifier (`scripts/verify_install.py`)**:
+  - Standalone verification utility with 32 checks across prerequisites, runtime/dev dependencies, core module imports, directory permissions, configuration templates, Streamlit loopback binding, `.gitignore` protections, port availability, and Chromium browser presence. Supports `--dev`, `--json`, and `--quiet`.
+- **Synthetic Offline Smoke Test (`scripts/smoke_test.py`)**:
+  - Standalone deterministic smoke test verifying: (1) synthetic data generation (seed 42), (2) view-model 6-view resolution, (3) financial calculation engine & deduplication, (4) self-contained HTML report builder (Plotly bundle, 0 external network dependencies), (5) loopback receiver authentication gate (ephemeral port), and (6) data isolation (zero production file writes). Supports `--json` and `--quiet`.
+- **Automated Test Suite (`tests/test_installation.py`)**:
+  - 15 new automated tests covering verifier checks, outdated Python detection, privilege checks, missing dependency detection, smoke test execution and isolation, shell installer syntax and CLI options (`--help`, `--check-only`), requirements separation, config preservation, `.gitignore` protections, and Streamlit loopback settings.
+  - Full pytest suite expanded to **944 passed, 0 failed, 0 skipped**.
+- **Deferred Live Acceptance**:
+  - Live ISC selector calibration, live pilot testing, and manager acceptance testing remain pending explicit authorization. Production collection remains gated.
+
+### M8.2 – Simplified Application Launcher (COMPLETED OFFLINE)
+
+- **Application Launcher Core (`scripts/launcher.py`)**:
+  - Automatically resolves and uses the project Python environment (`.venv/bin/python` default, `--python`, `--venv`, or active interpreter).
+  - Verifies runtime prerequisites (Python >= 3.10, unprivileged execution, required packages `streamlit`, `pandas`, `plotly`, `numpy`, and essential directory structure) before starting.
+  - Enforces strict local loopback binding (`127.0.0.1:8501` for Streamlit dashboard, `127.0.0.1:8502` for authenticated receiver). Never exposes either service to the local network or internet.
+  - Detects port conflicts on ports 8501 and 8502 without terminating unrelated processes.
+  - Prevents starting duplicate application instances by querying application health and checking the PID file (`data/.dashboard.pid`).
+  - Polls Streamlit readiness endpoint (`http://127.0.0.1:8501/_stcore/health`) and opens the dashboard URL in the user's browser once ready (unless `--no-browser` is specified).
+  - Reports early process crashes, timeout failures, and configuration errors with clear, actionable remediation.
+  - Supports clean shutdown procedures: interactive `SIGINT` (Ctrl+C) handling and programmatic shutdown via `--stop`.
+  - Strictly preserves existing employee configurations (`config/employees.json`), targets, classifications, and locally stored sales data without overwriting.
+- **Convenient Shell Wrapper (`launch.sh`)**:
+  - Portable POSIX/bash script forwarding flags and options to `scripts/launcher.py`.
+  - Supports `--no-browser`, `--stop`, `--status`, `--background` (`-b`), `--check-only`, `--allowed-origins`, `--port`, `--quiet`, and `--help`.
+- **macOS Double-Click Launcher (`Launch Sales Dashboard.command`)**:
+  - Standard macOS launch file with execution permissions (`chmod +x`).
+  - Automatically resolves workspace directory (`cd "$(dirname "$0")"`), starts `./launch.sh`, and keeps Terminal open with diagnostic instructions on startup errors.
+  - Requires standard unprivileged user execution; adheres to enterprise workstation policies.
+- **Automated Test Suite (`tests/test_launcher.py`)**:
+  - 21 automated tests covering prerequisite validation, privilege checks, outdated Python detection, dependency checks, port conflict detection, unrelated process preservation, duplicate instance avoidance, PID file lifecycle, readiness polling, premature exit reporting, CLI flags, shell launcher syntax, macOS `.command` file safety, loopback address enforcement, and data preservation.
+  - Full automated pytest suite expanded to **965 passed, 0 failed, 0 skipped**.
+
+### M8.3 – Manager Configuration and Onboarding (COMPLETED OFFLINE)
+
+- **Manager Onboarding & Configuration Module (`dashboard/onboarding.py`)**:
+  - Implements comprehensive validation, status reporting, template generation, backup, and restoration across all 10 implementation areas:
+    1. **Manager identity configuration**: Validates manager object in `config/employees.json`, display name, employee ID, role (`manager`), and aliases.
+    2. **Direct-report configuration**: Validates 4 direct reports (names are configured locally in `config/employees.json`; documentation uses fictional examples such as `Jordan Taylor`, `Morgan Lee`, `Casey Smith`, `Sam Patel`) for standard 5 configured individuals + 1 deduplicated Entire Team view.
+    3. **Pipeline target and quota configuration**: Multi-year quota and pipeline target validation in `config/targets.json`; enforces strict distinction between Pipeline Target Attainment and Official Quota Attainment (requires verified credited sales; returns unavailable otherwise).
+    4. **Fiscal-year reporting configuration**: Multi-year plan allocation and reporting scope (default FY2027, close dates Jan 1 – Dec 31).
+    5. **Product classification configuration**: Independent Security (Yes/No) and OEM (Yes/No) classification management in `data/security_products.json`.
+    6. **Approved browser extension installation**: Unpacked Manifest V3 extension in `extension/` with least-privilege permissions.
+    7. **Existing local receiver pairing**: Loopback receiver pairing workflow (`127.0.0.1:8502`) with secret key and pairings store validation.
+    8. **Configuration validation**: In-depth JSON schema, cross-employee name conflict detection via `EmployeeMatcher`, duplicate identifier checks, numeric constraint verification, and filesystem permission checks.
+    9. **Configuration backup and restoration**: Creates permission-restricted (0600 file, 0700 dir), timestamped JSON backup archives in `config/backups/`, lists available backups, and provides safe restoration with automatic pre-restore safety backups.
+    10. **Safe handling of missing or invalid configuration**: Graceful degradation to setup-required / not-configured states without crashes, OS path leakage, or synthetic data substitution in production mode.
+- **Dedicated CLI Onboarding Utility (`scripts/onboarding.py`)**:
+  - Command-line tool supporting `--status` (default 10-area report), `--validate` (detailed configuration validation), `--backup [NAME]`, `--restore PATH`, `--list-backups`, `--init-template` (idempotent; `--manager-name` / `--direct-report` supply real names locally, otherwise fictional placeholders), `--guide` (step-by-step onboarding walkthrough), `--json`, and `--quiet`.
+- **M8.3 Cleanup — Entire Team Target Calculation Transparency and Responsive UI Formatting**:
+  - **Team Target Calculation Modes**: Supports two explicitly identified team target calculation modes:
+    1. `independent` ("Independently configured team target"): directly uses the independently configured team quota and pipeline targets.
+    2. `aggregated` ("Sum of applicable individual targets"): dynamically sums applicable individual member targets.
+  - **Configurable Manager Inclusion**: In aggregated mode, allows explicitly configuring whether the manager's target is included (`include_manager=True`) or direct reports only (`include_manager=False`, default).
+  - **Missing Target Transparency & Safeguards**: If applicable individual targets are missing, displays the known subtotal with an incomplete target configuration warning. Never treats missing targets as zero and withholds unqualified attainment percentages (`N/A`) to prevent misleading inflated attainment figures.
+  - **Deduplication and Quota Safeguards**: Strictly preserves opportunity-level deduplication independently of target aggregation and maintains official sales quota safeguards.
+  - **Responsive Currency Formatting**: Corrected financial summary card styling (`white-space: nowrap; font-size: clamp(17px, 1.3vw, 22px); overflow: hidden; text-overflow: ellipsis;`) to prevent large currency amounts from splitting final digits across multiple lines on laptop displays.
+- **Automated Test Suite**:
+  - 12 onboarding tests (`tests/test_onboarding.py`) and 27 target tests (`tests/test_targets.py`) covering independent team targets, aggregated team targets, missing target subtotals, manager inclusion, report exports, and JS parity.
+  - Full automated pytest suite expanded to **982 passed, 0 failed, 0 skipped** (984 after the M8.4 cleanup added two onboarding tests).
+
+
+### M8.4 – User Documentation and Developer Handover (COMPLETED OFFLINE)
+
+- **Handover package created under `docs/handover/`** (documentation only; no application code changed): `QUICK_START.md`, `USER_GUIDE.md`, `INSTALLATION_GUIDE.md`, `CONFIGURATION_GUIDE.md`, `TROUBLESHOOTING.md`, `ARCHITECTURE.md`, `SECURITY_AND_PRIVACY.md`, `TEST_EVIDENCE.md`, `ACCEPTANCE_CHECKLIST.md`, `KNOWN_LIMITATIONS.md`, `MANAGER_HANDOVER.md`.
+- **User documentation** is written for a non-developer Associate Partner: prerequisites, startup/shutdown, manager and direct-report selectors (employee views are analytical filters, not account impersonation), Entire Team view, summary cards, quarterly performance, pipeline targets, opportunity and product breakdowns, report generation, data source indicators, freshness and completeness, meaning of unavailable figures, and troubleshooting. Examples are synthetic text mock-ups (`.gitignore` excludes image files, so no screenshots are committed).
+- **Technical documentation** covers architecture and component responsibilities, data models, Opportunity Team-based membership, opportunity de-duplication, financial aggregation rules, local receiver authentication, local storage, sample/production separation, configuration files, verification and regression commands, and upgrade/maintenance procedures.
+- **Verification re-run on 2026-12-23 after the M8.4 cleanup (macOS arm64, Python 3.14.5, Node v26.5.0, Chrome 159):** full pytest **984 passed, 0 failed, 0 skipped**; `verify_install.py --dev` 32/32; `smoke_test.py` 6/6; `verify_metrics.py` passed; `verify_dashboard.py` 93 checks passed; `verify_m5_5_acceptance.py` passed; `verify_m6_4_acceptance.py` direct/fallback checks passed with **installed extension UNAVAILABLE (not a pass)**; `verify_m7_5_acceptance.py` **52 passed, 0 failed, 1 skipped (VER-4), 0 warnings** (SEC-11 PASS). Cause of UNAVAILABLE: branded Chrome 159 ignores `--load-extension` (removed in Chrome 137), so the unpacked extension is never loaded; remaining requirement is Chrome for Testing/Chromium, a CDP `Extensions.loadUnpacked` harness, or a supervised manual *Load unpacked* run.
+- **M8.4 cleanup (confidentiality and accuracy):**
+  - *Finding A resolved:* `config/backups/` and other private runtime files (`config/*.bak`, `config/*.local.json`, receiver secret/pairings, launcher PID) added to `.gitignore`; `verify_install.py` GIT-1 enforces `config/backups/`. No sensitive file is tracked by Git; no user backup was touched.
+  - *Finding B resolved in the working tree:* real names removed from `dashboard/onboarding.py` (fictional `TEMPLATE_*` constants), `dashboard/membership.py`, tests, README, this plan and the handoffs. `scripts/onboarding.py --init-template` accepts `--manager-name` / `--direct-report` so the manager and four direct reports are configured locally without editing source; existing configuration is never overwritten. SEC-11 now PASSES. **Real names remain in earlier Git commits** (organisational names only); history was not rewritten - owner decision.
+  - *Onboarding guide corrected:* **Pair local receiver** (not "Request Pairing"); classification editor is the **Which products are Security / OEM?** expander on the main page (not the sidebar); pairing steps verified against `app.py` and `extension/popup.html`.
+  - The M8.1 check count in this plan was corrected from 31 to 32.
+- **Intended production functionality is not verified functionality.** The IBM Consulting Cadence scope (NQ, NQ+1, NQ+2, NQ+3; IBM Cons Market = CAN BU; Offering Market = Cybersecurity; Opportunity Team membership) is documented as intended. Only offline, synthetic-fixture behavior has been verified.
+- **Still outstanding (not claimed as verified):** authorized live selector calibration, limited pilot testing, production financial validation, and the manager's acceptance. Production collection remains gated.
+- Not committed. M8.4 and its cleanup were followed by M8.5 (below); the *live* acceptance that earlier versions of this plan called M8.5 has not been started.
+
+### M8.5 – Clean Installation and Offline Release Acceptance (COMPLETED OFFLINE; ONE OPEN BLOCKER)
+
+- **Method:** two isolated installs under `/tmp/m85` built only from the distributable file list (`git ls-files -co --exclude-standard`, 171 files; no `.venv`, `data/`, real employee config, secrets, snapshots, logs or browser profiles). install_A used the default Python 3.15.2; install_B used the documented Python 3.14.5. Development workspace digests (private files, tree, `git status`, `HEAD`) were recorded before and compared after. **macOS Darwin 25.6.0 arm64, Chrome 159.0.8154.113, Node v26.5.0 on one machine only; no other device, OS or browser was tested.** Full evidence: `docs/handover/TEST_EVIDENCE.md` section 10.
+- **Verified (offline, synthetic):** fresh install, dependency install, directory creation and permissions (`data/`, `config/` `0700`; secret `0600`), start/readiness/shutdown, loopback-only receiver, synthetic onboarding (status, validate, template, backup, restore), all six views against the recorded baseline, financial consistency (0 mismatches), quarterly reconciliation, employee and Entire Team reports (offline, 0 network requests), missing-data and missing-config handling, six failed-refresh cases each leaving the snapshot unchanged, repeated install, rebuild of the venv, and a documented code-only upgrade that left all config/data byte-identical.
+- **Regression:** development workspace **986 passed, 0 failed, 0 skipped**; `verify_m7_5_acceptance.py` **52 passed, 0 failed, 1 skipped (VER-4)**; `verify_install` 32/32; `smoke_test` 6/6; `verify_metrics` and `verify_dashboard` (93) pass; `verify_m5_5_acceptance` passes; `verify_m6_4_acceptance` installed-extension part still UNAVAILABLE in its own harness; benchmark completes. (In an unpacked copy without `.git`, M7.5's STA-4 and SEC-7 fail by design of the check; they pass in the checkout.)
+- **Defects found and fixed:** F1 `--background` not detached; F2 premature "receiver active" message; F3 foreground Ctrl+C hang on Python 3.15.2; F4 employee-ID slugs derived from real names in two onboarding hints (SEC-11 extended to employee IDs). Two launcher tests added (23 total).
+- **Confidentiality:** no real names, IDs, aliases, secrets or credentials in any new install. Git history still contains real names (owner decision).
+- **OPEN BLOCKER (owner decision, not fixed):** the real extension (loaded in Chrome 159 via CDP `Extensions.loadUnpacked`) cannot pair because Chrome sends no `Origin` on its `GET` requests while the receiver rejects Origin-less `GET /identity` and `/config`. Protocol-level POST pairing/storage works; the production gate held. See `docs/handover/KNOWN_LIMITATIONS.md` L9.
+- **Not tested:** real `sudo` refusal (mocked only), live storage-write failure, double-click `.command`, install without network, other devices/OS/browsers, the extension's own pair→verify→collect path.
+- **Still outstanding (not claimed):** authorized live selector calibration, limited pilot testing, production financial validation, the manager's acceptance, and the live acceptance step. Production collection remains gated.
+- Not committed. Work stops after M8.5.
+
+### M8.6 – Final Offline Release Candidate and Handover Preparation (COMPLETED OFFLINE; ONE OPEN BLOCKER; NOT PRODUCTION VALIDATED)
+
+- **Release candidate:** `1.0.0-rc1` (`VERSION`). `scripts/build_release.py build --with-wheelhouse` writes a deterministic `.tar.gz`, its `.sha256`, `RELEASE_MANIFEST.json` and `SHA256SUMS` under git-ignored `dist/`. The file list is `git ls-files -co --exclude-standard`; the build refuses virtual environments, `data/` and credential/secret files, real `config/*.json`, logs, browser profiles, caches and temporary files, and any local real employee name. Contents: source, extension source, `install.sh`/`launch.sh`/launcher, fictional examples, 14 handover documents, tests, exact runtime/dev lock files and a macOS arm64 / cp314 wheelhouse for offline installation.
+- **Reproducibility:** `requirements.lock.txt` (34 runtime pins) and `requirements-dev.lock.txt` (5 pins). `install.sh` gained `--locked` and `--wheelhouse DIR` (offline, `--no-index`). `verify PATH [--installed] [--count-tests]` checks archive, manifest, hashes, exclusions, lock/wheel agreement, test-count and document consistency.
+- **Tests:** 58 tests added in `tests/test_release.py` (986 -> **1044**). 11 of them need `.git` and skip in an unpacked package, so a package run is 1033 passed / 11 skipped by design. `verify_m7_5_acceptance.py` now skips its two git-only checks (STA-4, SEC-7) in a package instead of failing.
+- **Verified (offline, synthetic):** development checkout 1044 passed, 0 failed, 0 skipped; `verify_m7_5` **52 passed, 0 failed, 1 skipped (VER-4), 0 warnings**; `verify_install` 32/32; `smoke_test` 6/6; `verify_metrics`; `verify_dashboard` (93); `verify_m5_5_acceptance`. Unpacked package with a dead proxy and `--no-index`: offline install, `pip freeze` equal to the locks, `pip check` clean, `verify . --installed` 22/22, launcher start/status/health/stop with no listener left behind. Evidence: `docs/handover/TEST_EVIDENCE.md` section 11.
+- **Documents:** new `RELEASE_NOTES.md`, `DISTRIBUTION_MANIFEST.md`, `DEVELOPER_GUIDE.md`; updated `KNOWN_LIMITATIONS.md`, `INSTALLATION_GUIDE.md`, `TEST_EVIDENCE.md`, `MANAGER_HANDOVER.md`, `ACCEPTANCE_CHECKLIST.md`, `README.md`, `MILESTONE_8_HANDOFF.md` and this plan.
+- **Unchanged by design:** `extension/`, the receiver, calculation and association code, and every security safeguard. `gateProduction()` still blocks live collection. L9 (no `Origin` on extension GET requests -> real pairing fails) is still open and needs an owner/security decision.
+- **Not done / not claimed:** live ISC selector calibration, supervised pilot, production financial validation, the manager's acceptance, enterprise approvals (RELEASE_NOTES E1-E10, T1-T3), IBM approval of the extension, other devices/OS/browsers, Python versions other than 3.14. Git history still contains real names (owner decision).
+- Not committed or pushed. Work stops after M8.6.
 
 ## How to run
 
 ```bash
 cd /Users/shaeshanibm/Documents/sales_dashboard_manager
+
+# 0. Release candidate (1.0.0-rc1): build, verify, install offline
+python3 scripts/build_release.py build --with-wheelhouse     # -> dist/ (archive, .sha256, manifest); run from a git checkout
+python3 scripts/build_release.py verify dist/sales-dashboard-manager-1.0.0-rc1.tar.gz
+./install.sh --python python3.14 --wheelhouse wheelhouse --dev --smoke-test   # inside the unpacked package, no network
+.venv/bin/python scripts/build_release.py verify . --installed --count-tests
+
+# 1. Installation & Environment Verification
+./install.sh                            # Standard local runtime installation
+./install.sh --locked --dev             # Exact verified versions from requirements.lock.txt
+./install.sh --dev --smoke-test         # Install dev tools and run synthetic smoke test
+./install.sh --check-only --dev         # Validate environment without modifying files
+.venv/bin/python scripts/verify_install.py --dev   # Standalone 32-point environment verification
+.venv/bin/python scripts/smoke_test.py             # Standalone synthetic offline smoke test
+
+# 2. Manager Onboarding & Configuration
+.venv/bin/python scripts/onboarding.py             # Check 10-area onboarding readiness status
+.venv/bin/python scripts/onboarding.py --validate  # Run detailed configuration validation
+.venv/bin/python scripts/onboarding.py --guide     # Display step-by-step onboarding guide
+.venv/bin/python scripts/onboarding.py --backup    # Create secure configuration backup archive
+.venv/bin/python scripts/onboarding.py --list-backups # List available configuration backups
+.venv/bin/python scripts/onboarding.py --init-template --manager-name "<Name>" --direct-report "<Name>" ...  # Create team configuration locally (never overwrites)
+
+# 3. Simplified Dashboard Launch (Recommended)
+./launch.sh                             # Start dashboard, wait for readiness, and open in browser
+./launch.sh --no-browser                # Start dashboard without opening browser
+./launch.sh --background                # Start in background
+./launch.sh --status                    # Check running status of dashboard and ports
+./launch.sh --stop                      # Gracefully stop running dashboard instance
+./launch.sh --check-only                # Verify prerequisites and port status only
+
+# macOS Double-Click Option (Finder)
+# Double-click "Launch Sales Dashboard.command" in Finder to launch via Terminal.
+
+# 4. Direct Streamlit Launch
 .venv/bin/streamlit run app.py \
   --server.address 127.0.0.1 \
   --server.port 8501 \
   --server.headless true \
   --browser.gatherUsageStats false
-.venv/bin/python -m pytest -q           # 929 passed in M7.5 verification
+
+# 5. Full Offline Test & Verification Suite
+.venv/bin/python -m pytest -q           # 1044 passed in M8.6 verification (2026-12-23); 1033 passed + 11 skipped in an unpacked package
 .venv/bin/python scripts/verify_metrics.py
 .venv/bin/python scripts/verify_dashboard.py
 .venv/bin/python scripts/verify_m5_5_acceptance.py
@@ -313,5 +464,7 @@ cd /Users/shaeshanibm/Documents/sales_dashboard_manager
 ```
 
 Load the unpacked extension from `extension/`, copy its exact `chrome-extension://<id>` origin, and restart Streamlit with `SALES_DASHBOARD_ALLOWED_ORIGINS=chrome-extension://<id>` before pairing. Approve the pending request in the dashboard's **Extension pairing** section, then verify configuration in the popup. Pairing does not activate production collection.
+
+Handover documentation for managers and developers is in `docs/handover/` (start with `docs/handover/QUICK_START.md` or `docs/handover/MANAGER_HANDOVER.md`).
 
 **Milestone 7 status:** M7.1 (offline regression and edge-case testing), M7.2 (failure handling, data integrity and recovery), M7.3 (dashboard performance and financial consistency), M7.4 (Associate Partner dashboard usability and presentation) and M7.5 (final offline integration and acceptance) are complete and verified offline (929 tests passing; consolidated runner 51 passed, 0 failed, 1 skipped, 1 warning). Nothing is committed. Authorized live acceptance, selector calibration and actual-record reconciliation remain prerequisites for production use and are not claimed by any synthetic result; production collection remains gated until its separate approvals. See `MILESTONE_7_HANDOFF.md`.

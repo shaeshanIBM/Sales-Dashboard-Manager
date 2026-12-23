@@ -169,7 +169,7 @@ def main() -> None:
                 detail = "chrome_connection_lost_no_result" if no_result else stderr.strip()
                 if no_result or "chrome_runtime_unavailable" in detail or "chrome-error://chromewebdata" in detail:
                     print("M6.4 INSTALLED EXTENSION: UNAVAILABLE")
-                    print("Environment limitation: Chrome CDP exposes the extension target but cannot expose chrome.runtime in popup.html; this run does not claim browser-message success.")
+                    print("Environment limitation: the unpacked extension was not found under its expected ID in this Chrome build (branded Chrome ignores --load-extension, so only Chrome-bundled extensions are visible), and its popup.html cannot be opened; this run does not claim browser-message success.")
                     m55 = subprocess.run([sys.executable, str(ROOT / "scripts" / "verify_m5_5_acceptance.py")], capture_output=True, text=True, timeout=300)
                     print(m55.stdout.strip())
                     if m55.returncode != 0:

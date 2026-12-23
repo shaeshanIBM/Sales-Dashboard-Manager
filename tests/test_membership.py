@@ -8,11 +8,11 @@ from dashboard.models import Employee, EmployeeRole
 
 
 def test_normalize_name_accents_and_case():
-    assert normalize_name("Serge Mélone") == "serge melone"
-    assert normalize_name("Serge Melone") == "serge melone"
-    assert normalize_name("SERGE MÉLONE") == "serge melone"
-    assert normalize_name("Serge   Mélone") == "serge melone"
-    assert normalize_name("  Christian   Couture  ") == "christian couture"
+    assert normalize_name("Renée Lévesque") == "renee levesque"
+    assert normalize_name("Renee Levesque") == "renee levesque"
+    assert normalize_name("RENÉE LÉVESQUE") == "renee levesque"
+    assert normalize_name("Renée   Lévesque") == "renee levesque"
+    assert normalize_name("  Jordan   Taylor  ") == "jordan taylor"
     assert normalize_name("Éléonore Nuñez") == "eleonore nunez"
     assert normalize_name("") == ""
     assert normalize_name(None) == ""
@@ -27,9 +27,9 @@ def test_employee_matcher_exact_and_alias():
     )
     emp2 = Employee(
         employee_id="emp_02",
-        display_name="Serge Mélone",
+        display_name="Renée Lévesque",
         role=EmployeeRole.DIRECT_REPORT,
-        aliases=["Serge Melone", "S. Melone"],
+        aliases=["Renee Levesque", "R. Levesque"],
     )
     matcher = EmployeeMatcher([emp1, emp2])
 
@@ -44,28 +44,28 @@ def test_employee_matcher_exact_and_alias():
     assert matcher.match_name("a. chen") == emp1
 
     # Accented employee
-    assert matcher.match_name("Serge Mélone") == emp2
-    assert matcher.match_name("serge melone") == emp2
-    assert matcher.match_name("SERGE MÉLONE") == emp2
-    assert matcher.match_name("Serge   Mélone") == emp2
-    assert matcher.match_name("S. Melone") == emp2
+    assert matcher.match_name("Renée Lévesque") == emp2
+    assert matcher.match_name("renee levesque") == emp2
+    assert matcher.match_name("RENÉE LÉVESQUE") == emp2
+    assert matcher.match_name("Renée   Lévesque") == emp2
+    assert matcher.match_name("R. Levesque") == emp2
 
 
 def test_employee_matcher_rejection_of_partial_or_first_name_match():
     emp1 = Employee(
         employee_id="emp_01",
-        display_name="Christian Couture",
+        display_name="Jordan Taylor",
         role=EmployeeRole.DIRECT_REPORT,
     )
     matcher = EmployeeMatcher([emp1])
 
     # First name alone must NOT match
-    assert matcher.match_name("Christian") is None
+    assert matcher.match_name("Jordan") is None
     # Last name alone must NOT match
-    assert matcher.match_name("Couture") is None
+    assert matcher.match_name("Taylor") is None
     # Substring / partial match must NOT match
-    assert matcher.match_name("Christian Couture Jr") is None
-    assert matcher.match_name("Sir Christian Couture") is None
+    assert matcher.match_name("Jordan Taylor Jr") is None
+    assert matcher.match_name("Sir Jordan Taylor") is None
 
 
 def test_employee_matcher_duplicate_id_rejected():
